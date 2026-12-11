@@ -39,6 +39,13 @@ enum ImageExportFormat: String, CaseIterable, Identifiable {
     }
 }
 
+struct AlbumItem: Identifiable {
+    let id: String
+    let title: String
+    let count: Int
+    let collection: PHAssetCollection
+}
+
 struct ContentView: View {
     @State private var destinationURL: URL?
     @State private var freeSpaceText = ""
@@ -53,7 +60,12 @@ struct ContentView: View {
     @State private var errorCount = 0
     @State private var compressionQuality: Double = 0.95
     @State private var compressTIFF = true
-    
+    @State private var skipExistingFiles = true
+    @State private var availableAlbums: [AlbumItem] = []
+    @State private var selectedAlbumIDs: Set<String> = []
+    @State private var showingAlbumPicker = false
+    @State private var resumeFromLastInterruption = true
+
     private var isExporting: Bool {
         exportTask != nil
     }
@@ -104,7 +116,26 @@ struct ContentView: View {
                 Toggle(isOn: $includeUnassigned) {
                     Label("Inclure les photos hors albums (classées dans Hors_Albums/Année)", systemImage: "folder.badge.plus")
                 }
-                
+                Toggle(isOn: $skipExistingFiles) {
+                    Label("Ignorer les fichiers déjà existants sur le disque", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .toggleStyle(.checkbox)
+                Toggle(isOn: $resumeFromLastInterruption) {
+                    Label("Reprendre automatiquement après une interruption", systemImage: "play.circle")
+                }
+                .toggleStyle(.checkbox)
+                // ➡️ Insérez le nouveau sélecteur d'albums juste ici :
+                HStack {
+                    Label("Albums à exporter : \(selectedAlbumIDs.count) / \(availableAlbums.count)", systemImage: "rectangle.stack")
+                    Spacer()
+                    Button("Choisir...") {
+                        showingAlbumPicker = true
+                    }
+                    .disabled(isExporting || availableAlbums.isEmpty)
+                }
+                .sheet(isPresented: $showingAlbumPicker) {
+                    AlbumSelectionSheet(albums: availableAlbums, selectedIDs: $selectedAlbumIDs)
+                }
                 HStack {
                     Label("Format des images", systemImage: "photo.badge.checkmark")
                     Spacer()
@@ -268,6 +299,9 @@ struct ContentView: View {
         }
         .padding(24)
         .frame(minWidth: 580, minHeight: 470)
+        .task {
+            await loadAlbums()
+        }
     }
     
     private func selectFolder() {
@@ -338,7 +372,15 @@ struct ContentView: View {
             statusText = "Espace insuffisant au démarrage (moins de 2 Go disponibles sur le disque)."
             return
         }
+        // 1. Empêche la mise en veille du Mac et le ralentissement de l'app en arrière-plan
+        let sleepActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.idleSystemSleepDisabled, .suddenTerminationDisabled],
+            reason: "Exportation de la photothèque en cours"
+        )
+        
         defer {
+            // 2. Autorise de nouveau la mise en veille dès que la fonction se termine (succès, erreur ou annulation)
+            ProcessInfo.processInfo.endActivity(sleepActivity)
             exportTask = nil
         }
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -355,7 +397,9 @@ struct ContentView: View {
         let allAssets = includeUnassigned ? PHAsset.fetchAssets(with: nil) : PHFetchResult()
         var totalSteps = allAssets.count
         albums.enumerateObjects { collection, _, _ in
-            totalSteps += PHAsset.fetchAssets(in: collection, options: nil).count
+            if selectedAlbumIDs.contains(collection.localIdentifier) {
+                totalSteps += PHAsset.fetchAssets(in: collection, options: nil).count
+            }
         }
         var processed = 0
         var assetsInAlbums = Set<String>()
@@ -364,11 +408,22 @@ struct ContentView: View {
         for i in 0..<albums.count {
             if Task.isCancelled || stoppedForDiskFull { break }
             let album = albums.object(at: i)
+            let assets = PHAsset.fetchAssets(in: album, options: nil)
+            
+            // On mémorise toujours les photos présentes dans un album (pour ne pas les exporter dans Hors_Albums)
+            for k in 0..<assets.count {
+                assetsInAlbums.insert(assets.object(at: k).localIdentifier)
+            }
+            
+            // Si cet album n'est pas sélectionné, on passe directement au suivant
+            if !selectedAlbumIDs.contains(album.localIdentifier) {
+                continue
+            }
+            
             let safeAlbumName = (album.localizedTitle ?? "Sans_titre")
                 .replacingOccurrences(of: "/", with: "-")
                 .replacingOccurrences(of: ":", with: "-")
             let albumFolder = rootURL.appendingPathComponent(safeAlbumName, isDirectory: true)
-            let assets = PHAsset.fetchAssets(in: album, options: nil)
             var indexInAlbum = 1
             for j in 0..<assets.count {
                 if Task.isCancelled { break }
@@ -453,15 +508,29 @@ struct ContentView: View {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let year = asset.creationDate.map { Calendar.current.component(.year, from: $0) } ?? 0
             let baseName = String(format: "%04d_%04d", year, index)
-            if let existingFiles = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
-               existingFiles.contains(where: { $0.hasPrefix(baseName + ".") }) {
-                return true
+            
+            if let existingFiles = try? FileManager.default.contentsOfDirectory(atPath: folder.path) {
+                let matchingFiles = existingFiles.filter { $0.hasPrefix(baseName + ".") }
+                
+                if !matchingFiles.isEmpty {
+                    // Si l'option est cochée, on ignore le fichier existant
+                    if skipExistingFiles {
+                        return true
+                    }
+                    // Si l'option est décochée, on supprime l'ancien fichier avant de le remplacer
+                    for file in matchingFiles {
+                        try? FileManager.default.removeItem(at: folder.appendingPathComponent(file))
+                    }
+                }
             }
+            
             if asset.mediaType == .image {
                 try await exportEditedImage(asset: asset, manager: manager, folder: folder, baseName: baseName)
+                applyCreationDate(of: asset, in: folder, baseName: baseName)
                 return true
             } else if asset.mediaType == .video {
                 try await exportEditedVideo(asset: asset, manager: manager, folder: folder, baseName: baseName)
+                applyCreationDate(of: asset, in: folder, baseName: baseName)
                 return true
             }
             return false
@@ -586,5 +655,133 @@ struct ContentView: View {
             counter += 1
         }
         return candidate
+    }
+    
+    private func applyCreationDate(of asset: PHAsset, in folder: URL, baseName: String) {
+        guard let creationDate = asset.creationDate,
+              let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
+              let exportedFileName = files.first(where: { $0.hasPrefix(baseName + ".") }) else {
+            return
+        }
+        
+        let fileURL = folder.appendingPathComponent(exportedFileName)
+        let attributes: [FileAttributeKey: Any] = [
+            .creationDate: creationDate,
+            .modificationDate: creationDate
+        ]
+        
+        try? FileManager.default.setAttributes(attributes, ofItemAtPath: fileURL.path)
+    }
+    
+    private func loadAlbums() async {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        guard status == .authorized || status == .limited else { return }
+        
+        let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+        var loaded: [AlbumItem] = []
+        
+        collections.enumerateObjects { collection, _, _ in
+            let count = PHAsset.fetchAssets(in: collection, options: nil).count
+            if count > 0 {
+                loaded.append(AlbumItem(
+                    id: collection.localIdentifier,
+                    title: collection.localizedTitle ?? "Sans titre",
+                    count: count,
+                    collection: collection
+                ))
+            }
+        }
+        
+        // Trie les albums par ordre alphabétique
+        loaded.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        
+        await MainActor.run {
+            self.availableAlbums = loaded
+            // Par défaut, tous les albums sont sélectionnés
+            if self.selectedAlbumIDs.isEmpty {
+                self.selectedAlbumIDs = Set(loaded.map(\.id))
+            }
+        }
+    }
+    
+    private func loadCompletedIdentifiers(from rootURL: URL) -> Set<String> {
+        let progressFile = rootURL.appendingPathComponent(".export_progress.json")
+        guard resumeFromLastInterruption,
+              let data = try? Data(contentsOf: progressFile),
+              let savedArray = try? JSONDecoder().decode([String].self, from: data) else {
+            return []
+        }
+        return Set(savedArray)
+    }
+
+    private func saveCompletedIdentifiers(_ identifiers: Set<String>, to rootURL: URL) {
+        let progressFile = rootURL.appendingPathComponent(".export_progress.json")
+        if let data = try? JSONEncoder().encode(Array(identifiers)) {
+            try? data.write(to: progressFile, options: .atomic)
+        }
+    }
+
+}
+
+struct AlbumSelectionSheet: View {
+    let albums: [AlbumItem]
+    @Binding var selectedIDs: Set<String>
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+    
+    private var filteredAlbums: [AlbumItem] {
+        if searchText.isEmpty { return albums }
+        return albums.filter { $0.title.localizedCaseInsensitiveContains(searchText) }
+    }
+    
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("Sélection des albums")
+                    .font(.headline)
+                Spacer()
+                Button("Tout cocher") {
+                    selectedIDs = Set(albums.map(\.id))
+                }
+                Button("Tout décocher") {
+                    selectedIDs.removeAll()
+                }
+            }
+            
+            TextField("Rechercher un album...", text: $searchText)
+                .textFieldStyle(.roundedBorder)
+            
+            List(filteredAlbums) { album in
+                Toggle(isOn: Binding(
+                    get: { selectedIDs.contains(album.id) },
+                    set: { isSelected in
+                        if isSelected { selectedIDs.insert(album.id) }
+                        else { selectedIDs.remove(album.id) }
+                    }
+                )) {
+                    HStack {
+                        Text(album.title)
+                        Spacer()
+                        Text("\(album.count)")
+                            .foregroundStyle(.secondary)
+                            .font(.caption)
+                    }
+                }
+                .toggleStyle(.checkbox)
+            }
+            .frame(minWidth: 380, minHeight: 300)
+            
+            HStack {
+                Text("\(selectedIDs.count) album(s) sélectionné(s)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Terminé") {
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding()
     }
 }

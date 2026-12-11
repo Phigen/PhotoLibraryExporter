@@ -29,8 +29,7 @@ Option 1 : Télécharger l'application prête à l'emploi
 1. Rendez-vous dans la section Releases à droite de cette page.
 2. Téléchargez la dernière archive .zip et décompressez-la.
 3. Glissez PhotoLibraryExporter.app dans votre dossier Applications.
-Note importante concernant la sécurité macOS (Gatekeeper) :
-Cette application étant distribuée gratuitement sans signature payante Apple Developer, macOS affichera une alerte de sécurité lors de la première ouverture.
+Note importante concernant la sécurité macOS (Gatekeeper) : Cette application étant distribuée gratuitement sans signature payante Apple Developer, macOS affichera une alerte de sécurité lors de la première ouverture.
 Pour l'autoriser :
 1. Faites un clic droit sur l'application et choisissez Ouvrir (ou double-cliquez dessus une première fois).
 2. Ouvrez Réglages Système > Confidentialité et sécurité.
@@ -44,7 +43,7 @@ Option 2 : Compiler depuis le code source (Xcode)
 
 Autorisations requises
 
-Lors du premier lancement, macOS vous demandera l'autorisation d'accéder à votre photothèque. Sélectionnez Autoriser l'accès à toutes les photos afin que l'application puisse lire vos albums et exporter vos fichiers.
+Lors du premier lancement, macOS vous demandera l'autorisation d'accéder à votre photothèque. Sélectionnez "Autoriser l'accès à toutes les photos" afin que l'application puisse lire vos albums et exporter vos fichiers.
 
 Licence
 

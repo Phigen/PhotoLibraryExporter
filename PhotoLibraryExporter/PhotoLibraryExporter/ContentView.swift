@@ -5,11 +5,12 @@ import AppKit
 import UniformTypeIdentifiers
 import ImageIO
 
+// MARK: - Modèles
 enum ImageExportFormat: String, CaseIterable, Identifiable {
-    case original = "Format d'origine (sans perte de génération)"
+    case original = "Format d'origine (sans perte)"
     case jpeg = "JPEG (Compatibilité maximale)"
     case heic = "HEIC (Léger et moderne)"
-    case tiff = "TIFF (Sans perte, idéal retouche)"
+    case tiff = "TIFF (Sans perte, retouche)"
     case png = "PNG (Sans perte)"
     
     var id: String { rawValue }
@@ -46,264 +47,304 @@ struct AlbumItem: Identifiable {
     let collection: PHAssetCollection
 }
 
+// MARK: - Vue Principale
 struct ContentView: View {
+    // Destination & Espace disque
     @State private var destinationURL: URL?
     @State private var freeSpaceText = ""
-    @State private var freeSpaceColor: Color = .blue
-    @State private var onlyEdited = true
-    @State private var selectedFormat: ImageExportFormat = .jpeg
+    @State private var freeSpaceColor: Color = .secondary
+    
+    // Source & Filtres
+    @State private var availableAlbums: [AlbumItem] = []
+    @State private var selectedAlbumIDs: Set<String> = []
+    @State private var showingAlbumPicker = false
     @State private var includeUnassigned = true
+    @State private var onlyEdited = false
+    
+    // Format & Comportement
+    @State private var selectedFormat: ImageExportFormat = .jpeg
+    @State private var compressionQuality: Double = 0.95
+    @State private var compressTIFF = true
+    @State private var skipExistingFiles = true
+    @State private var resumeFromLastInterruption = true
+    
+    // État d'exécution
     @State private var exportTask: Task<Void, Never>?
     @State private var statusText = "Prêt à exporter vos photos."
     @State private var progress: Double = 0
     @State private var exportedCount = 0
     @State private var errorCount = 0
-    @State private var compressionQuality: Double = 0.95
-    @State private var compressTIFF = true
-    @State private var skipExistingFiles = true
-    @State private var availableAlbums: [AlbumItem] = []
-    @State private var selectedAlbumIDs: Set<String> = []
-    @State private var showingAlbumPicker = false
-    @State private var resumeFromLastInterruption = true
-
-    private var isExporting: Bool {
-        exportTask != nil
-    }
+    
+    private var isExporting: Bool { exportTask != nil }
     
     private var hasEnoughDiskSpace: Bool {
         guard let url = destinationURL,
-              let freeBytes = availableDiskSpace(for: url) else {
-            return false
-        }
+              let freeBytes = availableDiskSpace(for: url) else { return false }
         return freeBytes >= 2_000_000_000
     }
     
+    private var hasNothingSelected: Bool {
+        selectedAlbumIDs.isEmpty && !includeUnassigned
+    }
+    
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 18) {
             
-            // 1. En-tête moderne avec icône
-            HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.accentColor.gradient)
-                        .frame(width: 46, height: 46)
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Exportateur de photothèque")
-                        .font(.title2.bold())
-                    Text("Extrayez vos photos et vidéos vers des dossiers indépendants")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+            // 1. En-tête
+            headerView
+            
+            // 2. Grille à 2 colonnes pour aérer l'interface
+            HStack(alignment: .top, spacing: 16) {
+                sourceCard
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                formatCard
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .disabled(isExporting)
+            
+            // 3. Carte Destination
+            destinationCard
+            
+            // 4. Barre de statut et progression
+            progressCard
+            
+            // 5. Barre d'actions
+            actionButtons
+        }
+        .padding(24)
+        .frame(width: 760)
+        .fixedSize(horizontal: false, vertical: true)
+        .task {
+            await loadAlbums()
+        }
+    }
+    
+    // MARK: - Sous-vues de l'interface
+    
+    private var headerView: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.accentColor.gradient)
+                    .frame(width: 44, height: 44)
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
             }
             
-            // 2. Carte des options d'exportation
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Exportateur de photothèque")
+                    .font(.title2.bold())
+                Text("Sauvegardez vos albums et médias Apple Photos en dossiers indépendants")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+    
+    private var sourceCard: some View {
+        GroupBox {
             VStack(alignment: .leading, spacing: 12) {
-                Label("Options d'exportation", systemImage: "slider.horizontal.3")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                
-                Divider()
-                
-                Toggle(isOn: $onlyEdited) {
-                    Label("Exporter uniquement les photos et vidéos retouchées", systemImage: "wand.and.stars")
-                }
-                
-                Toggle(isOn: $includeUnassigned) {
-                    Label("Inclure les photos hors albums (classées dans Hors_Albums/Année)", systemImage: "folder.badge.plus")
-                }
-                Toggle(isOn: $skipExistingFiles) {
-                    Label("Ignorer les fichiers déjà existants sur le disque", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .toggleStyle(.checkbox)
-                Toggle(isOn: $resumeFromLastInterruption) {
-                    Label("Reprendre automatiquement après une interruption", systemImage: "play.circle")
-                }
-                .toggleStyle(.checkbox)
-                // ➡️ Insérez le nouveau sélecteur d'albums juste ici :
                 HStack {
-                    Label("Albums à exporter : \(selectedAlbumIDs.count) / \(availableAlbums.count)", systemImage: "rectangle.stack")
+                    Text("Albums sélectionnés")
+                        .font(.callout.weight(.medium))
                     Spacer()
-                    Button("Choisir...") {
-                        showingAlbumPicker = true
-                    }
-                    .disabled(isExporting || availableAlbums.isEmpty)
+                    Text("\(selectedAlbumIDs.count) / \(availableAlbums.count)")
+                        .font(.caption.monospacedDigit())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.15), in: Capsule())
+                        .foregroundStyle(.tint)
                 }
+                
+                Button {
+                    showingAlbumPicker = true
+                } label: {
+                    Label("Sélectionner les albums...", systemImage: "rectangle.stack")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(availableAlbums.isEmpty)
                 .sheet(isPresented: $showingAlbumPicker) {
                     AlbumSelectionSheet(albums: availableAlbums, selectedIDs: $selectedAlbumIDs)
                 }
-                HStack {
-                    Label("Format des images", systemImage: "photo.badge.checkmark")
-                    Spacer()
+                
+                Divider()
+                
+                Toggle("Inclure les photos hors albums", isOn: $includeUnassigned)
+                    .toggleStyle(.checkbox)
+                Text("Classées automatiquement dans Hors_Albums/Année")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 20)
+                
+                Toggle("Uniquement les éléments retouchés", isOn: $onlyEdited)
+                    .toggleStyle(.checkbox)
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+        } label: {
+            Label("1. Source", systemImage: "photo.stack")
+                .font(.headline)
+        }
+    }
+    
+    private var formatCard: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Format d'image")
+                        .font(.callout.weight(.medium))
                     Picker("", selection: $selectedFormat) {
                         ForEach(ImageExportFormat.allCases) { format in
                             Text(format.rawValue).tag(format)
                         }
                     }
                     .labelsHidden()
-                    .frame(maxWidth: 290)
+                    .frame(maxWidth: .infinity)
                 }
                 
                 if selectedFormat.supportsQualitySlider {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("Qualité de compression (\(selectedFormat == .jpeg ? "JPEG" : "HEIC"))")
-                                .font(.subheadline)
+                            Text("Qualité")
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Text("\(Int(round(compressionQuality * 100))) %")
-                                .font(.subheadline.monospacedDigit().bold())
+                                .font(.caption.monospacedDigit().bold())
                                 .foregroundStyle(.tint)
                         }
-                        
                         Slider(value: $compressionQuality, in: 0.50...1.0, step: 0.01)
+                            .controlSize(.small)
                     }
-                    .padding(.leading, 26)
-                    .padding(.top, 2)
                 } else if selectedFormat == .tiff {
-                    Toggle(isOn: $compressTIFF) {
-                        Text("Activer la compression sans perte LZW (fichiers ~40 % plus légers)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.leading, 26)
-                    .padding(.top, 2)
+                    Toggle("Compression sans perte LZW (-40 %)", isOn: $compressTIFF)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
                 }
-            }
-            .padding(16)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-            .disabled(isExporting)
-            
-            // 3. Carte du dossier de destination
-            VStack(alignment: .leading, spacing: 12) {
-                Label("Destination", systemImage: "externaldrive.fill")
-                    .font(.headline)
                 
                 Divider()
                 
-                HStack(spacing: 12) {
-                    Button {
-                        selectFolder()
-                    } label: {
-                        Label("Choisir le dossier...", systemImage: "folder")
-                    }
-                    .controlSize(.large)
-                    .disabled(isExporting)
-                    
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(destinationURL?.path ?? "Aucun dossier sélectionné")
-                            .font(.callout.weight(.medium))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .foregroundStyle(destinationURL == nil ? .secondary : .primary)
-                        
-                        if !freeSpaceText.isEmpty {
-                            Label(freeSpaceText, systemImage: "internaldrive")
-                                .font(.caption)
-                                .foregroundStyle(freeSpaceColor)
-                            
-                            // Nouveau message d'avertissement si l'espace est inférieur à 2 Go
-                            if !hasEnoughDiskSpace {
-                                Label("Espace insuffisant : minimum 2 Go requis pour lancer l'exportation.", systemImage: "exclamationmark.triangle.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(16)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-            
-            Spacer(minLength: 4)
-            
-            // 4. Zone de progression et compteurs en direct
-            VStack(alignment: .leading, spacing: 8) {
-                if isExporting || progress > 0 {
-                    ProgressView(value: progress)
-                        .progressViewStyle(.linear)
-                }
+                Toggle("Ignorer les fichiers déjà exportés", isOn: $skipExistingFiles)
+                    .toggleStyle(.checkbox)
                 
-                HStack {
-                    Text(statusText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    
-                    Spacer()
-                    
-                    if exportedCount > 0 || errorCount > 0 {
-                        HStack(spacing: 10) {
-                            Label("\(exportedCount)", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                            if errorCount > 0 {
-                                Label("\(errorCount)", systemImage: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                        .font(.caption.bold())
-                    }
-                }
+                Toggle("Reprendre après une interruption", isOn: $resumeFromLastInterruption)
+                    .toggleStyle(.checkbox)
+                Spacer(minLength: 0)
             }
-            .padding(12)
-            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            
-            // 5. Boutons d'action (Annuler / Quitter / Lancer)
-            HStack(spacing: 12) {
-                Spacer()
-                
-                if isExporting {
-                    Button(role: .destructive) {
-                        exportTask?.cancel()
-                        exportTask = nil
-                        statusText = "Exportation annulée."
-                    } label: {
-                        Label("Annuler", systemImage: "xmark.circle")
-                    }
-                    .controlSize(.large)
-                } else {
-                    Button {
-                        NSApplication.shared.terminate(nil)
-                    } label: {
-                        Label("Quitter", systemImage: "power")
-                    }
-                    .controlSize(.large)
-                }
-                
-                Button {
-                    exportTask = Task {
-                        await startExport()
-                    }
-                } label: {
-                    Label(isExporting ? "Exportation en cours..." : "Lancer l'exportation", systemImage: "arrow.up.forward.app.fill")
-                        .font(.headline)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(destinationURL == nil || isExporting || !hasEnoughDiskSpace)
-            }
-        }
-        .padding(24)
-        .frame(minWidth: 580, minHeight: 470)
-        .task {
-            await loadAlbums()
+            .padding(8)
+        } label: {
+            Label("2. Format & Fichiers", systemImage: "slider.horizontal.3")
+                .font(.headline)
         }
     }
     
+    private var destinationCard: some View {
+        GroupBox {
+            HStack(spacing: 14) {
+                Button {
+                    selectFolder()
+                } label: {
+                    Label("Parcourir...", systemImage: "folder")
+                }
+                .controlSize(.large)
+                .disabled(isExporting)
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(destinationURL?.path ?? "Aucun dossier de destination sélectionné")
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(destinationURL == nil ? .secondary : .primary)
+                    
+                    if !freeSpaceText.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "internaldrive")
+                            Text(freeSpaceText)
+                            
+                            if !hasEnoughDiskSpace {
+                                Text("• Minimum 2 Go requis")
+                                    .bold()
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(hasEnoughDiskSpace ? freeSpaceColor : .red)
+                    }
+                }
+                Spacer()
+            }
+            .padding(8)
+        } label: {
+            
+            Label("3. Destination", systemImage: "externaldrive.fill")
+                .font(.headline)
+        }
+    }
+    private var progressCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ProgressView(value: progress)
+                .progressViewStyle(.linear)
+                .tint(errorCount > 0 ? .orange : .accentColor)
+            HStack {
+                Text(statusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                if exportedCount > 0 || errorCount > 0 {
+                    HStack(spacing: 12) {
+                        Label("\(exportedCount) exportés", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        if errorCount > 0 {
+                            Label("\(errorCount) erreurs", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .font(.caption.bold())
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+    private var actionButtons: some View {
+        HStack(spacing: 12) {
+            if hasNothingSelected {
+                Label("Sélectionnez au moins un album ou les photos hors albums.", systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            Spacer()
+            if isExporting {
+                Button {
+                    exportTask?.cancel()
+                    exportTask = nil
+                    statusText = "Exportation mise en pause."
+                } label: {
+                    Label("Mettre en pause", systemImage: "pause.fill")
+                        .font(.headline)
+                        .padding(.horizontal, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .controlSize(.large)
+            } else {
+                Button {
+                    exportTask = Task { await startExport() }
+                } label: {
+                    Label("Lancer l'exportation", systemImage: "arrow.up.forward.app.fill")
+                        .font(.headline)
+                        .padding(.horizontal, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(destinationURL == nil || !hasEnoughDiskSpace || hasNothingSelected)
+            }
+        }
+    }
+    
+    // MARK: - Logique Métier & Exportation
     private func selectFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -314,10 +355,8 @@ struct ContentView: View {
             updateFreeSpaceLabel(for: url)
         }
     }
-    
     private func availableDiskSpace(for url: URL) -> Int64? {
         var availableBytes: Int64?
-        
         if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
            let importantCapacity = values.volumeAvailableCapacityForImportantUsage,
            importantCapacity > 0 {
@@ -330,56 +369,38 @@ struct ContentView: View {
                   let freeSize = attributes[.systemFreeSize] as? Int64 {
             availableBytes = freeSize
         }
-        
-        // Met automatiquement à jour l'interface à chaque vérification du disque
-        if let capacity = availableBytes {
-            Task { @MainActor in
-                self.applyFreeSpaceUI(capacity: capacity)
-            }
-        }
-        
         return availableBytes
     }
-
     private func updateFreeSpaceLabel(for url: URL) {
         guard let capacity = availableDiskSpace(for: url) else {
             freeSpaceText = ""
             return
         }
-        applyFreeSpaceUI(capacity: capacity)
-    }
-
-    private func applyFreeSpaceUI(capacity: Int64) {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useGB, .useTB]
         formatter.countStyle = .file
-        freeSpaceText = "Espace disponible sur le disque : \(formatter.string(fromByteCount: capacity))"
-        
+        freeSpaceText = "Disponible : \(formatter.string(fromByteCount: capacity))"
         let oneGB: Int64 = 1_000_000_000
-        
         if capacity < oneGB {
             freeSpaceColor = .red
         } else if capacity < (5 * oneGB) {
             freeSpaceColor = .orange
         } else {
-            freeSpaceColor = .blue
+            freeSpaceColor = .secondary
         }
     }
     
     private func startExport() async {
         guard let rootURL = destinationURL else { return }
         if let freeBytes = availableDiskSpace(for: rootURL), freeBytes < 2_000_000_000 {
-            statusText = "Espace insuffisant au démarrage (moins de 2 Go disponibles sur le disque)."
+            statusText = "Espace insuffisant (moins de 2 Go disponibles)."
             return
         }
-        // 1. Empêche la mise en veille du Mac et le ralentissement de l'app en arrière-plan
         let sleepActivity = ProcessInfo.processInfo.beginActivity(
             options: [.idleSystemSleepDisabled, .suddenTerminationDisabled],
             reason: "Exportation de la photothèque en cours"
         )
-        
         defer {
-            // 2. Autorise de nouveau la mise en veille dès que la fonction se termine (succès, erreur ou annulation)
             ProcessInfo.processInfo.endActivity(sleepActivity)
             exportTask = nil
         }
@@ -388,13 +409,16 @@ struct ContentView: View {
             statusText = "Accès à la photothèque refusé dans Réglages Système."
             return
         }
-        exportedCount = 0
+        // Chargement de l'historique de reprise
+        var completedIDs: Set<String> = resumeFromLastInterruption ? loadCompletedIdentifiers(from: rootURL) : []
+        exportedCount = completedIDs.count
         errorCount = 0
         var errorLogs: [String] = []
         progress = 0
         var stoppedForDiskFull = false
         let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
-        let allAssets = includeUnassigned ? PHAsset.fetchAssets(with: nil) : PHFetchResult()
+        // Correction du type générique PHAsset ici :
+        let allAssets: PHFetchResult<PHAsset> = includeUnassigned ? PHAsset.fetchAssets(with: nil) : PHFetchResult<PHAsset>()
         var totalSteps = allAssets.count
         albums.enumerateObjects { collection, _, _ in
             if selectedAlbumIDs.contains(collection.localIdentifier) {
@@ -409,54 +433,56 @@ struct ContentView: View {
             if Task.isCancelled || stoppedForDiskFull { break }
             let album = albums.object(at: i)
             let assets = PHAsset.fetchAssets(in: album, options: nil)
-            
-            // On mémorise toujours les photos présentes dans un album (pour ne pas les exporter dans Hors_Albums)
             for k in 0..<assets.count {
                 assetsInAlbums.insert(assets.object(at: k).localIdentifier)
             }
-            
-            // Si cet album n'est pas sélectionné, on passe directement au suivant
-            if !selectedAlbumIDs.contains(album.localIdentifier) {
-                continue
-            }
-            
+            if !selectedAlbumIDs.contains(album.localIdentifier) { continue }
             let safeAlbumName = (album.localizedTitle ?? "Sans_titre")
                 .replacingOccurrences(of: "/", with: "-")
                 .replacingOccurrences(of: ":", with: "-")
             let albumFolder = rootURL.appendingPathComponent(safeAlbumName, isDirectory: true)
             var indexInAlbum = 1
             for j in 0..<assets.count {
-                if Task.isCancelled { break }
+                if Task.isCancelled {
+                    saveCompletedIdentifiers(completedIDs, to: rootURL)
+                    break
+                }
                 if let freeBytes = availableDiskSpace(for: rootURL), freeBytes < 500_000_000 {
                     stoppedForDiskFull = true
                     break
                 }
                 let asset = assets.object(at: j)
-                assetsInAlbums.insert(asset.localIdentifier)
                 processed += 1
                 progress = totalSteps > 0 ? Double(processed) / Double(totalSteps) : 0
-                if onlyEdited && !asset.hasAdjustments {
+                // Vérification de la reprise sur interruption
+                let taskKey = "\(album.localIdentifier)_\(asset.localIdentifier)"
+                if resumeFromLastInterruption && completedIDs.contains(taskKey) {
+                    indexInAlbum += 1
                     continue
                 }
-                statusText = "Album \(safeAlbumName) (\(indexInAlbum)) — Exportés : \(exportedCount)"
+                if onlyEdited && !asset.hasAdjustments { continue }
+                statusText = "Album « \(safeAlbumName) » — Exportés : \(exportedCount)"
                 if await exportSingleAsset(asset: asset, manager: imageManager, folder: albumFolder, index: indexInAlbum) {
                     exportedCount += 1
                     indexInAlbum += 1
+                    completedIDs.insert(taskKey)
+                    if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
                 } else {
                     errorCount += 1
-                    let albumName = albums.object(at: i).localizedTitle ?? "Sans nom"
                     let dateStr = asset.creationDate?.formatted() ?? "Date inconnue"
                     let filename = PHAssetResource.assetResources(for: asset).first?.originalFilename ?? asset.localIdentifier
-                    errorLogs.append("[Album : \(albumName)] Fichier : \(filename) | Date : \(dateStr)")
+                    errorLogs.append("[Album : \(safeAlbumName)] Fichier : \(filename) | Date : \(dateStr)")
                 }
             }
         }
-        
         // 2. Exportation des photos hors albums
         if includeUnassigned && !Task.isCancelled && !stoppedForDiskFull {
             var indexByYear: [Int: Int] = [:]
             for k in 0..<allAssets.count {
-                if Task.isCancelled { break }
+                if Task.isCancelled {
+                    saveCompletedIdentifiers(completedIDs, to: rootURL)
+                    break
+                }
                 if let freeBytes = availableDiskSpace(for: rootURL), freeBytes < 500_000_000 {
                     stoppedForDiskFull = true
                     break
@@ -464,22 +490,24 @@ struct ContentView: View {
                 let asset = allAssets.object(at: k)
                 processed += 1
                 progress = totalSteps > 0 ? Double(processed) / Double(totalSteps) : 0
-                if assetsInAlbums.contains(asset.localIdentifier) {
-                    continue
-                }
-                if onlyEdited && !asset.hasAdjustments {
-                    continue
-                }
+                if assetsInAlbums.contains(asset.localIdentifier) { continue }
+                if onlyEdited && !asset.hasAdjustments { continue }
                 let year = asset.creationDate.map { Calendar.current.component(.year, from: $0) } ?? 0
+                let nextIndex = (indexByYear[year] ?? 0) + 1
+                indexByYear[year] = nextIndex
+                let taskKey = "unassigned_\(asset.localIdentifier)"
+                if resumeFromLastInterruption && completedIDs.contains(taskKey) {
+                    continue
+                }
                 let yearFolderName = year > 0 ? "\(year)" : "Date_inconnue"
                 let targetFolder = rootURL
                     .appendingPathComponent("Hors_Albums", isDirectory: true)
                     .appendingPathComponent(yearFolderName, isDirectory: true)
-                let nextIndex = (indexByYear[year] ?? 0) + 1
-                indexByYear[year] = nextIndex
                 statusText = "Hors albums (\(yearFolderName)) — Exportés : \(exportedCount)"
                 if await exportSingleAsset(asset: asset, manager: imageManager, folder: targetFolder, index: nextIndex) {
                     exportedCount += 1
+                    completedIDs.insert(taskKey)
+                    if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
                 } else {
                     errorCount += 1
                     let dateStr = asset.creationDate?.formatted() ?? "Date inconnue"
@@ -488,21 +516,20 @@ struct ContentView: View {
                 }
             }
         }
+        saveCompletedIdentifiers(completedIDs, to: rootURL)
         if !errorLogs.isEmpty {
             let logURL = rootURL.appendingPathComponent("erreurs_export.txt")
-            let report = errorLogs.joined(separator: "\n")
-            try? report.write(to: logURL, atomically: true, encoding: .utf8)
+            try? errorLogs.joined(separator: "\n").write(to: logURL, atomically: true, encoding: .utf8)
         }
         updateFreeSpaceLabel(for: rootURL)
         if stoppedForDiskFull {
             statusText = "Arrêt d'urgence : disque presque plein (< 500 Mo). \(exportedCount) fichiers sauvegardés."
         } else if Task.isCancelled {
-            statusText = "Exportation arrêtée : \(exportedCount) fichiers exportés (\(errorCount) erreurs)."
+            statusText = "Exportation mise en pause : \(exportedCount) fichiers exportés (\(errorCount) erreurs)."
         } else {
             statusText = "Terminé : \(exportedCount) fichiers exportés (\(errorCount) erreurs)."
         }
     }
-    
     private func exportSingleAsset(asset: PHAsset, manager: PHImageManager, folder: URL, index: Int) async -> Bool {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -713,14 +740,14 @@ struct ContentView: View {
         }
         return Set(savedArray)
     }
-
+    
     private func saveCompletedIdentifiers(_ identifiers: Set<String>, to rootURL: URL) {
         let progressFile = rootURL.appendingPathComponent(".export_progress.json")
         if let data = try? JSONEncoder().encode(Array(identifiers)) {
             try? data.write(to: progressFile, options: .atomic)
         }
     }
-
+    
 }
 
 struct AlbumSelectionSheet: View {

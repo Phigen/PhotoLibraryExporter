@@ -13,5 +13,6 @@ struct PhotoEditedExporterApp: App {
         WindowGroup {
             ContentView()
         }
+        .windowResizability(.contentSize)
     }
 }

@@ -42,6 +42,7 @@ enum ImageExportFormat: String, CaseIterable, Identifiable {
 struct ContentView: View {
     @State private var destinationURL: URL?
     @State private var freeSpaceText = ""
+    @State private var freeSpaceColor: Color = .blue
     @State private var onlyEdited = true
     @State private var selectedFormat: ImageExportFormat = .jpeg
     @State private var includeUnassigned = true
@@ -55,6 +56,14 @@ struct ContentView: View {
     
     private var isExporting: Bool {
         exportTask != nil
+    }
+    
+    private var hasEnoughDiskSpace: Bool {
+        guard let url = destinationURL,
+              let freeBytes = availableDiskSpace(for: url) else {
+            return false
+        }
+        return freeBytes >= 2_000_000_000
     }
     
     var body: some View {
@@ -168,7 +177,14 @@ struct ContentView: View {
                         if !freeSpaceText.isEmpty {
                             Label(freeSpaceText, systemImage: "internaldrive")
                                 .font(.caption)
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(freeSpaceColor)
+                            
+                            // Nouveau message d'avertissement si l'espace est inférieur à 2 Go
+                            if !hasEnoughDiskSpace {
+                                Label("Espace insuffisant : minimum 2 Go requis pour lancer l'exportation.", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
                         }
                     }
                 }
@@ -247,7 +263,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(destinationURL == nil || isExporting)
+                .disabled(destinationURL == nil || isExporting || !hasEnoughDiskSpace)
             }
         }
         .padding(24)
@@ -265,21 +281,55 @@ struct ContentView: View {
         }
     }
     
-    private func updateFreeSpaceLabel(for url: URL) {
-        if let bytes = availableDiskSpace(for: url) {
-            let formatted = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-            freeSpaceText = "Espace disponible sur le disque : \(formatted)"
-        } else {
-            freeSpaceText = ""
-        }
-    }
     private func availableDiskSpace(for url: URL) -> Int64? {
-        if let attrs = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
-           let freeSize = attrs[.systemFreeSize] as? Int64,
-           freeSize > 0 {
-            return freeSize
+        var availableBytes: Int64?
+        
+        if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+           let importantCapacity = values.volumeAvailableCapacityForImportantUsage,
+           importantCapacity > 0 {
+            availableBytes = importantCapacity
+        } else if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]),
+                  let standardCapacity = values.volumeAvailableCapacity,
+                  standardCapacity > 0 {
+            availableBytes = Int64(standardCapacity)
+        } else if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
+                  let freeSize = attributes[.systemFreeSize] as? Int64 {
+            availableBytes = freeSize
         }
-        return nil
+        
+        // Met automatiquement à jour l'interface à chaque vérification du disque
+        if let capacity = availableBytes {
+            Task { @MainActor in
+                self.applyFreeSpaceUI(capacity: capacity)
+            }
+        }
+        
+        return availableBytes
+    }
+
+    private func updateFreeSpaceLabel(for url: URL) {
+        guard let capacity = availableDiskSpace(for: url) else {
+            freeSpaceText = ""
+            return
+        }
+        applyFreeSpaceUI(capacity: capacity)
+    }
+
+    private func applyFreeSpaceUI(capacity: Int64) {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useGB, .useTB]
+        formatter.countStyle = .file
+        freeSpaceText = "Espace disponible sur le disque : \(formatter.string(fromByteCount: capacity))"
+        
+        let oneGB: Int64 = 1_000_000_000
+        
+        if capacity < oneGB {
+            freeSpaceColor = .red
+        } else if capacity < (5 * oneGB) {
+            freeSpaceColor = .orange
+        } else {
+            freeSpaceColor = .blue
+        }
     }
     
     private func startExport() async {

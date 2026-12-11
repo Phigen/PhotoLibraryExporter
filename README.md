@@ -1,8 +1,7 @@
 PhotoLibraryExporter
 
 
-<img width="1814" height="1286" alt="PhotoLibraryExporter" src="https://github.com/user-attachments/assets/acdc3030-c2c9-41ee-987b-1adc8b2139af" />
-
+<img width="1824" height="1336" alt="PhotoLibraryExporter" src="https://github.com/user-attachments/assets/ff9990e3-698e-43d6-b543-74bc48a69148" />
 
 
 Une application native macOS écrite en Swift et SwiftUI permettant d'extraire et d'organiser l'intégralité de votre photothèque Apple Photos vers des dossiers indépendants sur votre disque dur ou un disque externe, tout en conservant vos retouches et vos métadonnées (EXIF, date de prise de vue, géolocalisation).

@@ -2,7 +2,7 @@
 
 Sauvegardez et classez vos albums et médias Apple Photos en dossiers indépendants sur macOS.
 
-<img width="1546" height="1180" alt="PLE" src="https://github.com/user-attachments/assets/ca1c202e-d59c-438c-b676-df9f1a31f01c" />
+<img width="1624" height="1368" alt="PLE" src="https://github.com/user-attachments/assets/fc3a3d4b-0420-446a-8bfb-77962afa0d2c" />
 
 ## À propos de ce projet
 

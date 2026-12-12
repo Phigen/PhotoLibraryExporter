@@ -365,31 +365,28 @@ struct ContentView: View {
             updateFreeSpaceLabel(for: url)
         }
     }
+    
     private func availableDiskSpace(for url: URL) -> Int64? {
-        var availableBytes: Int64?
-        if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-           let importantCapacity = values.volumeAvailableCapacityForImportantUsage,
-           importantCapacity > 0 {
-            availableBytes = importantCapacity
-        } else if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]),
-                  let standardCapacity = values.volumeAvailableCapacity,
-                  standardCapacity > 0 {
-            availableBytes = Int64(standardCapacity)
-        } else if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
-                  let freeSize = attributes[.systemFreeSize] as? Int64 {
-            availableBytes = freeSize
+        if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
+           let freeSize = attributes[.systemFreeSize] as? NSNumber {
+            return freeSize.int64Value
         }
-        return availableBytes
+        return nil
     }
+
     private func updateFreeSpaceLabel(for url: URL) {
         guard let capacity = availableDiskSpace(for: url) else {
             freeSpaceText = ""
             return
         }
+        updateFreeSpaceLabel(bytes: capacity)
+    }
+
+    private func updateFreeSpaceLabel(bytes capacity: Int64) {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useGB, .useTB]
         formatter.countStyle = .file
-        freeSpaceText = "Disponible : \(formatter.string(fromByteCount: capacity))"
+        freeSpaceText = "Disponible : \(formatter.string(fromByteCount: max(0, capacity)))"
         let oneGB: Int64 = 1_000_000_000
         if capacity < oneGB {
             freeSpaceColor = .red
@@ -402,7 +399,8 @@ struct ContentView: View {
     
     private func startExport() async {
         guard let rootURL = destinationURL else { return }
-        if let freeBytes = availableDiskSpace(for: rootURL), freeBytes < 2_000_000_000 {
+        var remainingBytes = availableDiskSpace(for: rootURL) ?? 0
+        if remainingBytes > 0 && remainingBytes < 2_000_000_000 {
             statusText = "Espace insuffisant (moins de 2 Go disponibles)."
             return
         }
@@ -475,10 +473,17 @@ struct ContentView: View {
                 statusText = "Album « \(safeAlbumName) » — Exportés : \(exportedCount)"
                 if let key = await exportSingleAsset(asset: asset, manager: imageManager, folder: albumFolder, index: indexInAlbum) {
                     validFileKeys.insert(key)
+                    if let resource = PHAssetResource.assetResources(for: asset).first,
+                       let fileSize = resource.value(forKey: "fileSize") as? Int64 {
+                        remainingBytes -= fileSize
+                    }
                     exportedCount += 1
                     indexInAlbum += 1
                     completedIDs.insert(taskKey)
                     if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
+                    if exportedCount % 25 == 0 {
+                        updateFreeSpaceLabel(bytes: remainingBytes)
+                    }
                 } else {
                     errorCount += 1
                     let dateStr = asset.creationDate?.formatted() ?? "Date inconnue"
@@ -495,11 +500,11 @@ struct ContentView: View {
                     saveCompletedIdentifiers(completedIDs, to: rootURL)
                     break
                 }
-                if let freeBytes = availableDiskSpace(for: rootURL), freeBytes < 500_000_000 {
+                if remainingBytes > 0 && remainingBytes < 500_000_000 {
                     stoppedForDiskFull = true
                     break
                 }
-                let asset = allAssets.object(at: k)
+               let asset = allAssets.object(at: k)
                 processed += 1
                 progress = totalSteps > 0 ? Double(processed) / Double(totalSteps) : 0
                 if assetsInAlbums.contains(asset.localIdentifier) { continue }
@@ -518,9 +523,16 @@ struct ContentView: View {
                 statusText = "Hors albums (\(yearFolderName)) — Exportés : \(exportedCount)"
                 if let key = await exportSingleAsset(asset: asset, manager: imageManager, folder: targetFolder, index: nextIndex) {
                     validFileKeys.insert(key)
+                    if let resource = PHAssetResource.assetResources(for: asset).first,
+                       let fileSize = resource.value(forKey: "fileSize") as? Int64 {
+                        remainingBytes -= fileSize
+                    }
                     exportedCount += 1
                     completedIDs.insert(taskKey)
                     if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
+                    if exportedCount % 25 == 0 {
+                        updateFreeSpaceLabel(bytes: remainingBytes)
+                    }
                 } else {
                     errorCount += 1
                     let dateStr = asset.creationDate?.formatted() ?? "Date inconnue"
@@ -534,7 +546,6 @@ struct ContentView: View {
             let logURL = rootURL.appendingPathComponent("erreurs_export.txt")
             try? errorLogs.joined(separator: "\n").write(to: logURL, atomically: true, encoding: .utf8)
         }
-        updateFreeSpaceLabel(for: rootURL)
         if stoppedForDiskFull {
             statusText = "Arrêt d'urgence : disque presque plein (< 500 Mo). \(exportedCount) fichiers sauvegardés."
         } else if Task.isCancelled {
@@ -553,6 +564,8 @@ struct ContentView: View {
                 destinationURL: rootURL
             )
         }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        updateFreeSpaceLabel(for: rootURL)
     }
     
     private func exportSingleAsset(asset: PHAsset, manager: PHImageManager, folder: URL, index: Int) async -> String? {

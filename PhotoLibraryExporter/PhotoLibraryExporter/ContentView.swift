@@ -471,7 +471,10 @@ struct ContentView: View {
                     saveCompletedIdentifiers(completedIDs, to: rootURL)
                     break
                 }
-                if let freeBytes = availableDiskSpace(for: rootURL), freeBytes < 500_000_000 {
+                // Contrôle de sécurité toutes les 10 photos traitées
+                if processed % 10 == 0,
+                   let freeBytes = availableDiskSpace(for: rootURL),
+                   freeBytes < 500_000_000 {
                     stoppedForDiskFull = true
                     break
                 }
@@ -513,7 +516,10 @@ struct ContentView: View {
                     saveCompletedIdentifiers(completedIDs, to: rootURL)
                     break
                 }
-                if let freeBytes = availableDiskSpace(for: rootURL), freeBytes < 500_000_000 {
+                // Contrôle de sécurité toutes les 10 photos traitées
+                if processed % 10 == 0,
+                   let freeBytes = availableDiskSpace(for: rootURL),
+                   freeBytes < 500_000_000 {
                     stoppedForDiskFull = true
                     break
                 }
@@ -972,7 +978,7 @@ struct AlbumSelectionSheet: View {
                     HStack {
                         Text(album.title)
                         Spacer()
-                        Text("(album.count)")
+                        Text("\(album.count)")
                             .foregroundStyle(.secondary)
                             .font(.caption)
                     }

@@ -14,8 +14,8 @@
             filePath = "PhotoLibraryExporter/ContentView.swift"
             startingColumnNumber = "9223372036854775807"
             endingColumnNumber = "9223372036854775807"
-            startingLineNumber = "671"
-            endingLineNumber = "671"
+            startingLineNumber = "677"
+            endingLineNumber = "677"
             landmarkName = "exportEditedImage(asset:manager:folder:baseName:)"
             landmarkType = "7">
          </BreakpointContent>

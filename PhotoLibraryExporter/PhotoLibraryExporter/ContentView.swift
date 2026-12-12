@@ -4,10 +4,12 @@ import AVFoundation
 import AppKit
 import UniformTypeIdentifiers
 import ImageIO
+import CryptoKit
+import UserNotifications
 
 // MARK: - Modèles
 enum ImageExportFormat: String, CaseIterable, Identifiable {
-    case original = "Format d'origine (sans perte)"
+    case original = "Format d'origine"
     case jpeg = "JPEG (Compatibilité maximale)"
     case heic = "HEIC (Léger et moderne)"
     case tiff = "TIFF (Sans perte, retouche)"
@@ -65,8 +67,10 @@ struct ContentView: View {
     @State private var selectedFormat: ImageExportFormat = .jpeg
     @State private var compressionQuality: Double = 0.95
     @State private var compressTIFF = true
-    @State private var skipExistingFiles = true
-    @State private var resumeFromLastInterruption = true
+    @State private var skipExistingFiles = false
+    @State private var resumeFromLastInterruption = false
+    @State private var mirrorSyncEnabled = false
+    @State private var includeEditedInOriginal = true
     
     // État d'exécution
     @State private var exportTask: Task<Void, Never>?
@@ -74,7 +78,6 @@ struct ContentView: View {
     @State private var progress: Double = 0
     @State private var exportedCount = 0
     @State private var errorCount = 0
-    @State private var mirrorSyncEnabled = false
     @State private var validFileKeys = Set<String>()
     
     private var isExporting: Bool { exportTask != nil }
@@ -95,7 +98,7 @@ struct ContentView: View {
             // 1. En-tête
             headerView
             
-            // 2. Grille à 2 colonnes pour aérer l'interface
+            // 2. Grille à 2 colonnes
             HStack(alignment: .top, spacing: 16) {
                 sourceCard
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -207,7 +210,11 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity)
                 }
                 
-                if selectedFormat.supportsQualitySlider {
+                if selectedFormat == .original {
+                    Toggle("Inclure également la version retouchée", isOn: $includeEditedInOriginal)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+                } else if selectedFormat.supportsQualitySlider {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text("Qualité")
@@ -236,9 +243,10 @@ struct ContentView: View {
                     .toggleStyle(.checkbox)
                 
                 Toggle("Synchronisation miroir", isOn: $mirrorSyncEnabled)
-                Text("Place les fichiers retirés d'Apple Photos dans la Corbeille")
+                    .toggleStyle(.checkbox)
+                Text("Place les fichiers retirés d'Apple Photos dans la Corbeille (si 0 erreur).")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                     .padding(.leading, 20)
                 
                 Spacer(minLength: 0)
@@ -272,7 +280,6 @@ struct ContentView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "internaldrive")
                             Text(freeSpaceText)
-                            
                             if !hasEnoughDiskSpace {
                                 Text("• Minimum 2 Go requis")
                                     .bold()
@@ -286,7 +293,6 @@ struct ContentView: View {
             }
             .padding(8)
         } label: {
-            
             Label("3. Destination", systemImage: "externaldrive.fill")
                 .font(.headline)
         }
@@ -329,8 +335,7 @@ struct ContentView: View {
             if isExporting {
                 Button {
                     exportTask?.cancel()
-                    exportTask = nil
-                    statusText = "Exportation mise en pause."
+                    statusText = "Arrêt de l’exportation en cours…"
                 } label: {
                     Label("Mettre en pause", systemImage: "pause.fill")
                         .font(.headline)
@@ -353,7 +358,6 @@ struct ContentView: View {
             }
         }
     }
-    
     // MARK: - Logique Métier & Exportation
     private func selectFolder() {
         let panel = NSOpenPanel()
@@ -365,7 +369,6 @@ struct ContentView: View {
             updateFreeSpaceLabel(for: url)
         }
     }
-    
     private func availableDiskSpace(for url: URL) -> Int64? {
         if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
            let freeSize = attributes[.systemFreeSize] as? NSNumber {
@@ -373,7 +376,6 @@ struct ContentView: View {
         }
         return nil
     }
-
     private func updateFreeSpaceLabel(for url: URL) {
         guard let capacity = availableDiskSpace(for: url) else {
             freeSpaceText = ""
@@ -381,7 +383,6 @@ struct ContentView: View {
         }
         updateFreeSpaceLabel(bytes: capacity)
     }
-
     private func updateFreeSpaceLabel(bytes capacity: Int64) {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useGB, .useTB]
@@ -396,11 +397,10 @@ struct ContentView: View {
             freeSpaceColor = .secondary
         }
     }
-    
     private func startExport() async {
         guard let rootURL = destinationURL else { return }
-        var remainingBytes = availableDiskSpace(for: rootURL) ?? 0
-        if remainingBytes > 0 && remainingBytes < 2_000_000_000 {
+        let remainingBytes = availableDiskSpace(for: rootURL) ?? 0
+        if remainingBytes < 2_000_000_000 {
             statusText = "Espace insuffisant (moins de 2 Go disponibles)."
             return
         }
@@ -417,40 +417,55 @@ struct ContentView: View {
             statusText = "Accès à la photothèque refusé dans Réglages Système."
             return
         }
-        // Chargement de l'historique de reprise
+        
         var completedIDs: Set<String> = resumeFromLastInterruption ? loadCompletedIdentifiers(from: rootURL) : []
-        exportedCount = completedIDs.count
+        exportedCount = 0
         errorCount = 0
         validFileKeys.removeAll()
         var errorLogs: [String] = []
         progress = 0
         var stoppedForDiskFull = false
+        
         let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
-        // Correction du type générique PHAsset ici :
         let allAssets: PHFetchResult<PHAsset> = includeUnassigned ? PHAsset.fetchAssets(with: nil) : PHFetchResult<PHAsset>()
-        var totalSteps = allAssets.count
+        
+        var assetsInAlbums = Set<String>()
+        var totalSteps = 0
+        
         albums.enumerateObjects { collection, _, _ in
+            let assets = PHAsset.fetchAssets(in: collection, options: nil)
+            for k in 0..<assets.count {
+                assetsInAlbums.insert(assets.object(at: k).localIdentifier)
+            }
             if selectedAlbumIDs.contains(collection.localIdentifier) {
-                totalSteps += PHAsset.fetchAssets(in: collection, options: nil).count
+                totalSteps += assets.count
             }
         }
+        
+        if includeUnassigned {
+            for k in 0..<allAssets.count {
+                if !assetsInAlbums.contains(allAssets.object(at: k).localIdentifier) {
+                    totalSteps += 1
+                }
+            }
+        }
+        
         var processed = 0
-        var assetsInAlbums = Set<String>()
         let imageManager = PHImageManager.default()
+        var syncedFolders: Set<URL> = []
         // 1. Exportation des albums
         for i in 0..<albums.count {
             if Task.isCancelled || stoppedForDiskFull { break }
             let album = albums.object(at: i)
-            let assets = PHAsset.fetchAssets(in: album, options: nil)
-            for k in 0..<assets.count {
-                assetsInAlbums.insert(assets.object(at: k).localIdentifier)
-            }
             if !selectedAlbumIDs.contains(album.localIdentifier) { continue }
+            
+            let assets = PHAsset.fetchAssets(in: album, options: nil)
             let safeAlbumName = (album.localizedTitle ?? "Sans_titre")
                 .replacingOccurrences(of: "/", with: "-")
                 .replacingOccurrences(of: ":", with: "-")
             let albumFolder = rootURL.appendingPathComponent(safeAlbumName, isDirectory: true)
-            var indexInAlbum = 1
+            syncedFolders.insert(albumFolder.standardizedFileURL)
+            
             for j in 0..<assets.count {
                 if Task.isCancelled {
                     saveCompletedIdentifiers(completedIDs, to: rootURL)
@@ -462,27 +477,25 @@ struct ContentView: View {
                 }
                 let asset = assets.object(at: j)
                 processed += 1
-                progress = totalSteps > 0 ? Double(processed) / Double(totalSteps) : 0
-                // Vérification de la reprise sur interruption
+                progress = totalSteps > 0 ? min(1.0, Double(processed) / Double(totalSteps)) : 0
+                
+                if onlyEdited && !asset.hasAdjustments { continue }
+                
+                let fileKey = makeFileKey(for: asset, in: albumFolder)
+                validFileKeys.insert(fileKey)
+                
                 let taskKey = "\(album.localIdentifier)_\(asset.localIdentifier)"
                 if resumeFromLastInterruption && completedIDs.contains(taskKey) {
-                    indexInAlbum += 1
                     continue
                 }
-                if onlyEdited && !asset.hasAdjustments { continue }
+                
                 statusText = "Album « \(safeAlbumName) » — Exportés : \(exportedCount)"
-                if let key = await exportSingleAsset(asset: asset, manager: imageManager, folder: albumFolder, index: indexInAlbum) {
-                    validFileKeys.insert(key)
-                    if let resource = PHAssetResource.assetResources(for: asset).first,
-                       let fileSize = resource.value(forKey: "fileSize") as? Int64 {
-                        remainingBytes -= fileSize
-                    }
+                if await exportSingleAsset(asset: asset, manager: imageManager, folder: albumFolder, index: 0) != nil {
                     exportedCount += 1
-                    indexInAlbum += 1
                     completedIDs.insert(taskKey)
                     if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
-                    if exportedCount % 25 == 0 {
-                        updateFreeSpaceLabel(bytes: remainingBytes)
+                    if exportedCount % 25 == 0, let freeBytes = availableDiskSpace(for: rootURL) {
+                        updateFreeSpaceLabel(bytes: freeBytes)
                     }
                 } else {
                     errorCount += 1
@@ -492,46 +505,48 @@ struct ContentView: View {
                 }
             }
         }
+        
         // 2. Exportation des photos hors albums
         if includeUnassigned && !Task.isCancelled && !stoppedForDiskFull {
-            var indexByYear: [Int: Int] = [:]
             for k in 0..<allAssets.count {
                 if Task.isCancelled {
                     saveCompletedIdentifiers(completedIDs, to: rootURL)
                     break
                 }
-                if remainingBytes > 0 && remainingBytes < 500_000_000 {
+                if let freeBytes = availableDiskSpace(for: rootURL), freeBytes < 500_000_000 {
                     stoppedForDiskFull = true
                     break
                 }
-               let asset = allAssets.object(at: k)
-                processed += 1
-                progress = totalSteps > 0 ? Double(processed) / Double(totalSteps) : 0
+                let asset = allAssets.object(at: k)
                 if assetsInAlbums.contains(asset.localIdentifier) { continue }
+                
+                processed += 1
+                progress = totalSteps > 0 ? min(1.0, Double(processed) / Double(totalSteps)) : 0
+                
                 if onlyEdited && !asset.hasAdjustments { continue }
+                
                 let year = asset.creationDate.map { Calendar.current.component(.year, from: $0) } ?? 0
-                let nextIndex = (indexByYear[year] ?? 0) + 1
-                indexByYear[year] = nextIndex
-                let taskKey = "unassigned_\(asset.localIdentifier)"
-                if resumeFromLastInterruption && completedIDs.contains(taskKey) {
-                    continue
-                }
                 let yearFolderName = year > 0 ? "\(year)" : "Date_inconnue"
                 let targetFolder = rootURL
                     .appendingPathComponent("Hors_Albums", isDirectory: true)
                     .appendingPathComponent(yearFolderName, isDirectory: true)
+                syncedFolders.insert(targetFolder.standardizedFileURL)
+                
+                let fileKey = makeFileKey(for: asset, in: targetFolder)
+                validFileKeys.insert(fileKey)
+                
+                let taskKey = "unassigned_\(asset.localIdentifier)"
+                if resumeFromLastInterruption && completedIDs.contains(taskKey) {
+                    continue
+                }
+                
                 statusText = "Hors albums (\(yearFolderName)) — Exportés : \(exportedCount)"
-                if let key = await exportSingleAsset(asset: asset, manager: imageManager, folder: targetFolder, index: nextIndex) {
-                    validFileKeys.insert(key)
-                    if let resource = PHAssetResource.assetResources(for: asset).first,
-                       let fileSize = resource.value(forKey: "fileSize") as? Int64 {
-                        remainingBytes -= fileSize
-                    }
+                if await exportSingleAsset(asset: asset, manager: imageManager, folder: targetFolder, index: 0) != nil {
                     exportedCount += 1
                     completedIDs.insert(taskKey)
                     if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
-                    if exportedCount % 25 == 0 {
-                        updateFreeSpaceLabel(bytes: remainingBytes)
+                    if exportedCount % 25 == 0, let freeBytes = availableDiskSpace(for: rootURL) {
+                        updateFreeSpaceLabel(bytes: freeBytes)
                     }
                 } else {
                     errorCount += 1
@@ -541,24 +556,33 @@ struct ContentView: View {
                 }
             }
         }
+        
         saveCompletedIdentifiers(completedIDs, to: rootURL)
         if !errorLogs.isEmpty {
             let logURL = rootURL.appendingPathComponent("erreurs_export.txt")
             try? errorLogs.joined(separator: "\n").write(to: logURL, atomically: true, encoding: .utf8)
         }
+        
         if stoppedForDiskFull {
             statusText = "Arrêt d'urgence : disque presque plein (< 500 Mo). \(exportedCount) fichiers sauvegardés."
         } else if Task.isCancelled {
             statusText = "Exportation mise en pause : \(exportedCount) fichiers exportés (\(errorCount) erreurs)."
         } else {
-            var trashedInfo = ""
-            if mirrorSyncEnabled && !resumeFromLastInterruption && errorCount == 0 {
-                let trashedCount = cleanOrphanedFiles(in: rootURL, validKeys: validFileKeys)
-                if trashedCount > 0 {
-                    trashedInfo = " • \(trashedCount) déplacé(s) dans la Corbeille"
+            var mirrorInfo = ""
+            if mirrorSyncEnabled {
+                if errorCount == 0 {
+                    statusText = "Synchronisation miroir en cours (nettoyage des fichiers obsolètes)..."
+                    let keysSnapshot = validFileKeys
+                    let foldersSnapshot = syncedFolders
+                    let trashed = await Task.detached(priority: .utility) {
+                        return Self.cleanOrphanedFiles(in: foldersSnapshot, validKeys: keysSnapshot)
+                    }.value
+                    mirrorInfo = trashed > 0 ? " • \(trashed) fichier(s) obsolète(s) mis à la corbeille" : " • Dossier synchronisé"
+                } else {
+                    mirrorInfo = " • Nettoyage miroir ignoré (erreurs détectées)"
                 }
             }
-            statusText = "Terminé : \(exportedCount) fichiers exportés (\(errorCount) erreurs)\(trashedInfo)."
+            statusText = "Terminé : \(exportedCount) fichiers exportés (\(errorCount) erreurs)\(mirrorInfo)."
             NotificationManager.shared.sendExportFinishedNotification(
                 exportedCount: exportedCount,
                 destinationURL: rootURL
@@ -567,19 +591,44 @@ struct ContentView: View {
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         updateFreeSpaceLabel(for: rootURL)
     }
+
+    // MARK: - Helpers de nommage et d'écriture
+    private func makeBaseName(for asset: PHAsset) -> String {
+        let digest = SHA256.hash(data: Data(asset.localIdentifier.utf8))
+        let shortID = digest.prefix(3).map { String(format: "%02x", $0) }.joined()
+        
+        guard let date = asset.creationDate else {
+            return "0000-00-00_00h00m00_\(shortID)"
+        }
+        
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH'h'mm'm'ss"
+        return "\(formatter.string(from: date))_\(shortID)"
+    }
+
+    private func makeFileKey(for asset: PHAsset, in folder: URL) -> String {
+        return folder.standardizedFileURL.path + "/" + makeBaseName(for: asset)
+    }
+    
+    private func matchesBaseName(_ fileName: String, baseName: String) -> Bool {
+        return fileName.hasPrefix(baseName + ".") || fileName.hasPrefix(baseName + "_")
+    }
     
     private func exportSingleAsset(asset: PHAsset, manager: PHImageManager, folder: URL, index: Int) async -> String? {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let year = asset.creationDate.map { Calendar.current.component(.year, from: $0) } ?? 0
-            let baseName = String(format: "%04d_%04d", year, index)
-            let fileKey = folder.standardizedFileURL.path + "/" + baseName
+            let baseName = makeBaseName(for: asset)
+            let fileKey = makeFileKey(for: asset, in: folder)
             
             if let existingFiles = try? FileManager.default.contentsOfDirectory(atPath: folder.path) {
-                let matchingFiles = existingFiles.filter { $0.hasPrefix(baseName + ".") }
+                let matchingFiles = existingFiles.filter { matchesBaseName($0, baseName: baseName) }
                 
                 if !matchingFiles.isEmpty {
-                    if skipExistingFiles {
+                    let needsEditedVersion = (selectedFormat == .original && includeEditedInOriginal && asset.hasAdjustments)
+                    let hasEditedFile = matchingFiles.contains { $0.contains("_modifiee.") }
+                    
+                    if skipExistingFiles && (!needsEditedVersion || hasEditedFile) {
                         return fileKey
                     }
                     for file in matchingFiles {
@@ -588,22 +637,26 @@ struct ContentView: View {
                 }
             }
             
+            var createdURLs: [URL] = []
             if asset.mediaType == .image {
-                try await exportEditedImage(asset: asset, manager: manager, folder: folder, baseName: baseName)
-                applyCreationDate(of: asset, in: folder, baseName: baseName)
-                return fileKey
+                createdURLs = try await exportEditedImage(asset: asset, manager: manager, folder: folder, baseName: baseName)
             } else if asset.mediaType == .video {
-                try await exportEditedVideo(asset: asset, manager: manager, folder: folder, baseName: baseName)
-                applyCreationDate(of: asset, in: folder, baseName: baseName)
-                return fileKey
+                createdURLs = try await exportEditedVideo(asset: asset, manager: manager, folder: folder, baseName: baseName)
+            } else {
+                return nil
             }
-            return nil
+            
+            applyCreationDate(of: asset, to: createdURLs)
+            return fileKey
         } catch {
+            print("❌ Erreur export : \(error.localizedDescription) | Détails : \(error)")
             return nil
         }
     }
-    
-    private func exportEditedImage(asset: PHAsset, manager: PHImageManager, folder: URL, baseName: String) async throws {
+    private func exportEditedImage(asset: PHAsset, manager: PHImageManager, folder: URL, baseName: String) async throws -> [URL] {
+        if selectedFormat == .original {
+            return try await exportOriginalImageResources(asset: asset, folder: folder, baseName: baseName)
+        }
         let options = PHImageRequestOptions()
         options.version = .current
         options.deliveryMode = .highQualityFormat
@@ -611,8 +664,8 @@ struct ContentView: View {
         let currentFormat = selectedFormat
         let currentQuality = CGFloat(compressionQuality)
         let useTIFFCompression = compressTIFF
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            manager.requestImageDataAndOrientation(for: asset, options: options) { data, dataUTI, _, info in
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[URL], Error>) in
+            manager.requestImageDataAndOrientation(for: asset, options: options) { data, _, _, info in
                 if let error = info?[PHImageErrorKey] as? Error {
                     continuation.resume(throwing: error)
                     return
@@ -622,22 +675,19 @@ struct ContentView: View {
                     return
                 }
                 do {
-                    if let targetType = currentFormat.utType,
-                       let targetExt = currentFormat.fileExtension,
-                       let convertedData = convertImagePreservingMetadata(
-                        from: imageData,
-                        to: targetType,
-                        quality: currentFormat.supportsQualitySlider ? currentQuality : nil,
-                        compressTIFF: useTIFFCompression
-                       ) {
-                        let fileURL = uniqueURL(in: folder, baseName: baseName, ext: targetExt)
-                        try convertedData.write(to: fileURL)
-                    } else {
-                        let ext = UTType(dataUTI ?? "")?.preferredFilenameExtension ?? "jpg"
-                        let fileURL = uniqueURL(in: folder, baseName: baseName, ext: ext)
-                        try imageData.write(to: fileURL)
+                    guard let targetType = currentFormat.utType,
+                          let targetExt = currentFormat.fileExtension,
+                          let convertedData = self.convertImagePreservingMetadata(
+                            from: imageData,
+                            to: targetType,
+                            quality: currentFormat.supportsQualitySlider ? currentQuality : nil,
+                            compressTIFF: useTIFFCompression
+                          ) else {
+                        throw NSError(domain: "ExportError", code: 4, userInfo: [NSLocalizedDescriptionKey: "Conversion d’image impossible."])
                     }
-                    continuation.resume()
+                    let fileURL = self.uniqueURL(in: folder, baseName: baseName, ext: targetExt)
+                    try convertedData.write(to: fileURL, options: .atomic)
+                    continuation.resume(returning: [fileURL])
                 } catch {
                     continuation.resume(throwing: error)
                 }
@@ -645,41 +695,125 @@ struct ContentView: View {
         }
     }
     
-    private func exportEditedVideo(asset: PHAsset, manager: PHImageManager, folder: URL, baseName: String) async throws {
+    private func exportOriginalImageResources(asset: PHAsset, folder: URL, baseName: String) async throws -> [URL] {
+        let resources = PHAssetResource.assetResources(for: asset)
+        let originalResources = resources.filter { $0.type == .photo || $0.type == .alternatePhoto }
+        let editedResource = resources.first { $0.type == .fullSizePhoto }
+        var jobs: [(PHAssetResource, String)] = []
+        if includeEditedInOriginal, asset.hasAdjustments, let editedResource {
+            jobs.append((editedResource, "_modifiee"))
+            for (index, resource) in originalResources.enumerated() {
+                jobs.append((resource, originalResources.count > 1 ? "_originale_\(index + 1)" : "_originale"))
+            }
+        } else {
+            for (index, resource) in originalResources.enumerated() {
+                jobs.append((resource, originalResources.count > 1 ? "_\(index + 1)" : ""))
+            }
+        }
+        if let pairedVideo = resources.first(where: { $0.type == .pairedVideo }) {
+            jobs.append((pairedVideo, "_live"))
+        }
+        guard !jobs.isEmpty else {
+            throw NSError(domain: "ExportError", code: 5, userInfo: [NSLocalizedDescriptionKey: "Aucune ressource photo originale disponible."])
+        }
+        var writtenURLs: [URL] = []
+        for (resource, suffix) in jobs {
+            let ext = URL(fileURLWithPath: resource.originalFilename).pathExtension
+            let safeExt = ext.isEmpty ? "jpg" : ext
+            let target = uniqueURL(in: folder, baseName: baseName + suffix, ext: safeExt)
+            try await writePhotoResource(resource, to: target)
+            writtenURLs.append(target)
+        }
+        return writtenURLs
+    }
+    private func writePhotoResource(_ resource: PHAssetResource, to url: URL) async throws {
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = true
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options) { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+    private func exportEditedVideo(asset: PHAsset, manager: PHImageManager, folder: URL, baseName: String) async throws -> [URL] {
+        if selectedFormat == .original {
+            return try await exportOriginalVideoResources(asset: asset, folder: folder, baseName: baseName)
+        }
+
         let options = PHVideoRequestOptions()
         options.version = .current
         options.deliveryMode = .highQualityFormat
         options.isNetworkAccessAllowed = true
-        let exportSession = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<AVAssetExportSession, Error>) in
-            manager.requestExportSession(forVideo: asset, options: options, exportPreset: AVAssetExportPresetHighestQuality) { session, info in
-                if let error = info?[PHImageErrorKey] as? Error {
-                    continuation.resume(throwing: error)
-                } else if let session = session {
-                    continuation.resume(returning: session)
-                } else {
-                    continuation.resume(throwing: NSError(domain: "ExportError", code: 2))
+        
+        do {
+            let exportSession = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<AVAssetExportSession, Error>) in
+                manager.requestExportSession(forVideo: asset, options: options, exportPreset: AVAssetExportPresetHighestQuality) { session, info in
+                    if let error = info?[PHImageErrorKey] as? Error {
+                        continuation.resume(throwing: error)
+                    } else if let session {
+                        continuation.resume(returning: session)
+                    } else {
+                        continuation.resume(throwing: NSError(domain: "ExportError", code: 2))
+                    }
                 }
             }
-        }
-        let fileURL = uniqueURL(in: folder, baseName: baseName, ext: "mp4")
-        if #available(macOS 15.0, *) {
-            try await exportSession.export(to: fileURL, as: .mp4)
-        } else {
-            exportSession.outputURL = fileURL
-            exportSession.outputFileType = .mp4
-            await exportSession.export()
-            if exportSession.status != .completed {
-                throw exportSession.error ?? NSError(domain: "ExportError", code: 3)
+            let fileURL = uniqueURL(in: folder, baseName: baseName, ext: "mp4")
+            if #available(macOS 15.0, *) {
+                try await exportSession.export(to: fileURL, as: .mp4)
+            } else {
+                exportSession.outputURL = fileURL
+                exportSession.outputFileType = .mp4
+                nonisolated(unsafe) let session = exportSession
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    session.exportAsynchronously {
+                        if session.status == .completed {
+                            continuation.resume()
+                        } else {
+                            continuation.resume(throwing: session.error ?? NSError(domain: "ExportError", code: 3))
+                        }
+                    }
+                }
             }
+            return [fileURL]
+        } catch {
+            // Si AVFoundation ne sait pas décoder un vieux format (ex: .AVI), on copie le fichier brut
+            return try await exportOriginalVideoResources(asset: asset, folder: folder, baseName: baseName)
         }
     }
-    
+
+    private func exportOriginalVideoResources(asset: PHAsset, folder: URL, baseName: String) async throws -> [URL] {
+        let resources = PHAssetResource.assetResources(for: asset)
+        let original = resources.first { $0.type == .video }
+        let edited = resources.first { $0.type == .fullSizeVideo }
+        var jobs: [(PHAssetResource, String)] = []
+        if includeEditedInOriginal, asset.hasAdjustments, let edited {
+            jobs.append((edited, "_modifiee"))
+            if let original { jobs.append((original, "_originale")) }
+        } else if let original {
+            jobs.append((original, ""))
+        }
+        guard !jobs.isEmpty else {
+            throw NSError(domain: "ExportError", code: 6, userInfo: [NSLocalizedDescriptionKey: "Aucune ressource vidéo originale disponible."])
+        }
+        var writtenURLs: [URL] = []
+        for (resource, suffix) in jobs {
+            let ext = URL(fileURLWithPath: resource.originalFilename).pathExtension
+            let target = uniqueURL(in: folder, baseName: baseName + suffix, ext: ext.isEmpty ? "mov" : ext)
+            try await writePhotoResource(resource, to: target)
+            writtenURLs.append(target)
+        }
+        return writtenURLs
+    }
+
     private func convertImagePreservingMetadata(from imageData: Data, to targetType: UTType, quality: CGFloat?, compressTIFF: Bool) -> Data? {
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             return nil
         }
-        
         let mutableData = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             mutableData,
@@ -689,28 +823,23 @@ struct ContentView: View {
         ) else {
             return nil
         }
-        
         var metadata = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
         if let quality = quality {
             metadata[kCGImageDestinationLossyCompressionQuality] = quality
         } else {
             metadata.removeValue(forKey: kCGImageDestinationLossyCompressionQuality)
         }
-        
         if targetType == .tiff {
             var tiffDict = (metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any]) ?? [:]
             tiffDict[kCGImagePropertyTIFFCompression] = compressTIFF ? 5 : 1
             metadata[kCGImagePropertyTIFFDictionary] = tiffDict
         }
-        
         CGImageDestinationAddImage(destination, cgImage, metadata as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
             return nil
         }
-        
         return mutableData as Data
     }
-    
     private func uniqueURL(in folder: URL, baseName: String, ext: String) -> URL {
         var candidate = folder.appendingPathComponent("\(baseName).\(ext)")
         var counter = 1
@@ -720,30 +849,21 @@ struct ContentView: View {
         }
         return candidate
     }
-    
-    private func applyCreationDate(of asset: PHAsset, in folder: URL, baseName: String) {
-        guard let creationDate = asset.creationDate,
-              let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
-              let exportedFileName = files.first(where: { $0.hasPrefix(baseName + ".") }) else {
-            return
-        }
-        
-        let fileURL = folder.appendingPathComponent(exportedFileName)
+    private func applyCreationDate(of asset: PHAsset, to urls: [URL]) {
+        guard let creationDate = asset.creationDate else { return }
         let attributes: [FileAttributeKey: Any] = [
             .creationDate: creationDate,
             .modificationDate: creationDate
         ]
-        
-        try? FileManager.default.setAttributes(attributes, ofItemAtPath: fileURL.path)
+        for url in urls {
+            try? FileManager.default.setAttributes(attributes, ofItemAtPath: url.path)
+        }
     }
-    
     private func loadAlbums() async {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else { return }
-        
         let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
         var loaded: [AlbumItem] = []
-        
         collections.enumerateObjects { collection, _, _ in
             let count = PHAsset.fetchAssets(in: collection, options: nil).count
             if count > 0 {
@@ -755,15 +875,11 @@ struct ContentView: View {
                 ))
             }
         }
-        
-        // Trie les albums par ordre alphabétique
         loaded.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-        
         await MainActor.run {
             self.availableAlbums = loaded
         }
     }
-    
     private func loadCompletedIdentifiers(from rootURL: URL) -> Set<String> {
         let progressFile = rootURL.appendingPathComponent(".export_progress.json")
         guard resumeFromLastInterruption,
@@ -781,40 +897,44 @@ struct ContentView: View {
         }
     }
     
-    private func cleanOrphanedFiles(in rootFolder: URL, validKeys: Set<String>) -> Int {
+    nonisolated static func cleanOrphanedFiles(in targetFolders: Set<URL>, validKeys: Set<String>) -> Int {
         let fileManager = FileManager.default
         var trashedCount = 0
 
-        guard let enumerator = fileManager.enumerator(
-            at: rootFolder,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return 0 }
+        for folder in targetFolders {
+            guard let files = try? fileManager.contentsOfDirectory(
+                at: folder,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
 
-        for case let fileURL as URL in enumerator {
-            if fileURL.lastPathComponent == "erreurs_export.txt" { continue }
+            for fileURL in files {
+                let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey])
+                if resourceValues?.isRegularFile == true {
+                    let folderPath = folder.standardizedFileURL.path
+                    let fileName = fileURL.lastPathComponent
+                    let fullPath = folderPath + "/" + fileName
 
-            let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey])
-            if resourceValues?.isRegularFile == true {
-                let folderPath = fileURL.deletingLastPathComponent().standardizedFileURL.path
-                let nameWithoutExt = fileURL.deletingPathExtension().lastPathComponent
-                let fileKey = folderPath + "/" + nameWithoutExt
+                    let isValid = validKeys.contains { key in
+                        fullPath.hasPrefix(key + ".") || fullPath.hasPrefix(key + "_")
+                    }
 
-                if !validKeys.contains(fileKey) {
-                    do {
-                        try fileManager.trashItem(at: fileURL, resultingItemURL: nil)
-                        trashedCount += 1
-                    } catch {
-                        print("Erreur mise à la corbeille : \(fileURL.lastPathComponent)")
+                    if !isValid {
+                        do {
+                            try fileManager.trashItem(at: fileURL, resultingItemURL: nil)
+                            trashedCount += 1
+                        } catch {
+                            print("Erreur mise à la corbeille : \(fileURL.lastPathComponent)")
+                        }
                     }
                 }
             }
         }
         return trashedCount
     }
-    
 }
 
+// MARK: - Fenêtre de sélection des albums
 struct AlbumSelectionSheet: View {
     let albums: [AlbumItem]
     @Binding var selectedIDs: Set<String>
@@ -839,10 +959,8 @@ struct AlbumSelectionSheet: View {
                     selectedIDs.removeAll()
                 }
             }
-            
             TextField("Rechercher un album...", text: $searchText)
                 .textFieldStyle(.roundedBorder)
-            
             List(filteredAlbums) { album in
                 Toggle(isOn: Binding(
                     get: { selectedIDs.contains(album.id) },
@@ -854,7 +972,7 @@ struct AlbumSelectionSheet: View {
                     HStack {
                         Text(album.title)
                         Spacer()
-                        Text("\(album.count)")
+                        Text("(album.count)")
                             .foregroundStyle(.secondary)
                             .font(.caption)
                     }

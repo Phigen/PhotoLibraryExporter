@@ -1,78 +1,79 @@
-//
-//  NotificationManager.swift
-//  PhotoLibraryExporter
-//
-//  Created by phigen on 12/12/2026.
-//
-
-
 import Foundation
 import UserNotifications
 import AppKit
 
-class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
+final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationManager()
-    private var lastExportFolderURL: URL?
 
-    override init() {
+    private let categoryIdentifier = "EXPORT_COMPLETE_CATEGORY"
+    private let openActionIdentifier = "OPEN_FINDER_ACTION"
+    private let folderURLKey = "destinationFolderPath"
+
+    private override init() {
         super.init()
+
         let center = UNUserNotificationCenter.current()
         center.delegate = self
 
-        // Définition du bouton d'action dans la bannière
         let openAction = UNNotificationAction(
-            identifier: "OPEN_FINDER_ACTION",
+            identifier: openActionIdentifier,
             title: "Ouvrir le dossier dans le Finder",
             options: [.foreground]
         )
-
         let category = UNNotificationCategory(
-            identifier: "EXPORT_COMPLETE_CATEGORY",
+            identifier: categoryIdentifier,
             actions: [openAction],
             intentIdentifiers: [],
             options: []
         )
-
         center.setNotificationCategories([category])
     }
 
-    // Demander l'autorisation au lancement de l'application
     func requestAuthorization() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+            if let error {
+                NSLog("Erreur autorisation notifications : %@", error.localizedDescription)
+            } else if !granted {
+                NSLog("Notifications non autorisées.")
+            }
+        }
     }
 
-    // Envoyer la notification à la fin de l'export
     func sendExportFinishedNotification(exportedCount: Int, destinationURL: URL) {
-        self.lastExportFolderURL = destinationURL
-
         let content = UNMutableNotificationContent()
         content.title = "Exportation terminée"
         content.body = "\(exportedCount) médias ont été sauvegardés avec succès."
         content.sound = .default
-        content.categoryIdentifier = "EXPORT_COMPLETE_CATEGORY"
+        content.categoryIdentifier = categoryIdentifier
+        content.userInfo = [folderURLKey: destinationURL.path]
 
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
-            trigger: nil // Affichage immédiat
+            trigger: nil
         )
-
-        UNUserNotificationCenter.current().add(request)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error {
+                NSLog("Erreur notification : %@", error.localizedDescription)
+            }
+        }
     }
 
-    // Réagir au clic sur la notification ou sur le bouton
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        if let folderURL = lastExportFolderURL {
-            NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folderURL.path)
+        let info = response.notification.request.content.userInfo
+        if let path = info[folderURLKey] as? String {
+            let folderURL = URL(fileURLWithPath: path)
+            DispatchQueue.main.async {
+                NSWorkspace.shared.activateFileViewerSelecting([folderURL])
+            }
         }
         completionHandler()
     }
-    
-    // Afficher la bannière même si l'application est au premier plan
+
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,

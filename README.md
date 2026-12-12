@@ -24,7 +24,6 @@ L'intégralité du code Swift et SwiftUI a été générée, ajustée et mise au
 * **Synchronisation miroir sécurisée** : Option permettant de déplacer automatiquement vers la Corbeille macOS les fichiers du dossier de destination qui ont été retirés d'Apple Photos.
 * **Sécurité disque, anti-veille et reprise** : Empêche la mise en veille du Mac pendant le transfert, vérifie l'espace libre avant et pendant l'exportation (arrêt automatique sous 500 Mo), ignore les fichiers déjà exportés et permet la mise en pause/reprise.
 * **Notifications macOS et journal d'erreurs** : Affiche une bannière système à la fin de l'exportation avec un bouton pour ouvrir directement le dossier dans le Finder, et génère un fichier `erreurs_export.txt` en cas d'élément inaccessible.
-* **Journal d'erreurs** : Génère un fichier `erreurs_export.txt` à la racine du dossier de destination si un élément n'a pas pu être récupéré (ex. fichier iCloud indisponible).
 
 ## Prérequis
 

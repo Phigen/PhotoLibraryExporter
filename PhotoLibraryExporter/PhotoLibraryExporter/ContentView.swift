@@ -58,7 +58,7 @@ struct ContentView: View {
     @State private var availableAlbums: [AlbumItem] = []
     @State private var selectedAlbumIDs: Set<String> = []
     @State private var showingAlbumPicker = false
-    @State private var includeUnassigned = true
+    @State private var includeUnassigned = false
     @State private var onlyEdited = false
     
     // Format & Comportement
@@ -74,6 +74,8 @@ struct ContentView: View {
     @State private var progress: Double = 0
     @State private var exportedCount = 0
     @State private var errorCount = 0
+    @State private var mirrorSyncEnabled = false
+    @State private var validFileKeys = Set<String>()
     
     private var isExporting: Bool { exportTask != nil }
     
@@ -180,6 +182,7 @@ struct ContentView: View {
                 
                 Toggle("Uniquement les éléments retouchés", isOn: $onlyEdited)
                     .toggleStyle(.checkbox)
+                
                 Spacer(minLength: 0)
             }
             .padding(8)
@@ -231,6 +234,13 @@ struct ContentView: View {
                 
                 Toggle("Reprendre après une interruption", isOn: $resumeFromLastInterruption)
                     .toggleStyle(.checkbox)
+                
+                Toggle("Synchronisation miroir", isOn: $mirrorSyncEnabled)
+                Text("Place les fichiers retirés d'Apple Photos dans la Corbeille")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.leading, 20)
+                
                 Spacer(minLength: 0)
             }
             .padding(8)
@@ -310,9 +320,9 @@ struct ContentView: View {
     }
     private var actionButtons: some View {
         HStack(spacing: 12) {
-            if hasNothingSelected {
+            if hasNothingSelected && !availableAlbums.isEmpty {
                 Label("Sélectionnez au moins un album ou les photos hors albums.", systemImage: "info.circle")
-                    .font(.caption)
+                    .font(.callout)
                     .foregroundStyle(.orange)
             }
             Spacer()
@@ -413,6 +423,7 @@ struct ContentView: View {
         var completedIDs: Set<String> = resumeFromLastInterruption ? loadCompletedIdentifiers(from: rootURL) : []
         exportedCount = completedIDs.count
         errorCount = 0
+        validFileKeys.removeAll()
         var errorLogs: [String] = []
         progress = 0
         var stoppedForDiskFull = false
@@ -462,7 +473,8 @@ struct ContentView: View {
                 }
                 if onlyEdited && !asset.hasAdjustments { continue }
                 statusText = "Album « \(safeAlbumName) » — Exportés : \(exportedCount)"
-                if await exportSingleAsset(asset: asset, manager: imageManager, folder: albumFolder, index: indexInAlbum) {
+                if let key = await exportSingleAsset(asset: asset, manager: imageManager, folder: albumFolder, index: indexInAlbum) {
+                    validFileKeys.insert(key)
                     exportedCount += 1
                     indexInAlbum += 1
                     completedIDs.insert(taskKey)
@@ -504,7 +516,8 @@ struct ContentView: View {
                     .appendingPathComponent("Hors_Albums", isDirectory: true)
                     .appendingPathComponent(yearFolderName, isDirectory: true)
                 statusText = "Hors albums (\(yearFolderName)) — Exportés : \(exportedCount)"
-                if await exportSingleAsset(asset: asset, manager: imageManager, folder: targetFolder, index: nextIndex) {
+                if let key = await exportSingleAsset(asset: asset, manager: imageManager, folder: targetFolder, index: nextIndex) {
+                    validFileKeys.insert(key)
                     exportedCount += 1
                     completedIDs.insert(taskKey)
                     if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
@@ -527,24 +540,35 @@ struct ContentView: View {
         } else if Task.isCancelled {
             statusText = "Exportation mise en pause : \(exportedCount) fichiers exportés (\(errorCount) erreurs)."
         } else {
-            statusText = "Terminé : \(exportedCount) fichiers exportés (\(errorCount) erreurs)."
+            var trashedInfo = ""
+            if mirrorSyncEnabled && !resumeFromLastInterruption && errorCount == 0 {
+                let trashedCount = cleanOrphanedFiles(in: rootURL, validKeys: validFileKeys)
+                if trashedCount > 0 {
+                    trashedInfo = " • \(trashedCount) déplacé(s) dans la Corbeille"
+                }
+            }
+            statusText = "Terminé : \(exportedCount) fichiers exportés (\(errorCount) erreurs)\(trashedInfo)."
+            NotificationManager.shared.sendExportFinishedNotification(
+                exportedCount: exportedCount,
+                destinationURL: rootURL
+            )
         }
     }
-    private func exportSingleAsset(asset: PHAsset, manager: PHImageManager, folder: URL, index: Int) async -> Bool {
+    
+    private func exportSingleAsset(asset: PHAsset, manager: PHImageManager, folder: URL, index: Int) async -> String? {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let year = asset.creationDate.map { Calendar.current.component(.year, from: $0) } ?? 0
             let baseName = String(format: "%04d_%04d", year, index)
+            let fileKey = folder.standardizedFileURL.path + "/" + baseName
             
             if let existingFiles = try? FileManager.default.contentsOfDirectory(atPath: folder.path) {
                 let matchingFiles = existingFiles.filter { $0.hasPrefix(baseName + ".") }
                 
                 if !matchingFiles.isEmpty {
-                    // Si l'option est cochée, on ignore le fichier existant
                     if skipExistingFiles {
-                        return true
+                        return fileKey
                     }
-                    // Si l'option est décochée, on supprime l'ancien fichier avant de le remplacer
                     for file in matchingFiles {
                         try? FileManager.default.removeItem(at: folder.appendingPathComponent(file))
                     }
@@ -554,15 +578,15 @@ struct ContentView: View {
             if asset.mediaType == .image {
                 try await exportEditedImage(asset: asset, manager: manager, folder: folder, baseName: baseName)
                 applyCreationDate(of: asset, in: folder, baseName: baseName)
-                return true
+                return fileKey
             } else if asset.mediaType == .video {
                 try await exportEditedVideo(asset: asset, manager: manager, folder: folder, baseName: baseName)
                 applyCreationDate(of: asset, in: folder, baseName: baseName)
-                return true
+                return fileKey
             }
-            return false
+            return nil
         } catch {
-            return false
+            return nil
         }
     }
     
@@ -724,10 +748,6 @@ struct ContentView: View {
         
         await MainActor.run {
             self.availableAlbums = loaded
-            // Par défaut, tous les albums sont sélectionnés
-            if self.selectedAlbumIDs.isEmpty {
-                self.selectedAlbumIDs = Set(loaded.map(\.id))
-            }
         }
     }
     
@@ -746,6 +766,38 @@ struct ContentView: View {
         if let data = try? JSONEncoder().encode(Array(identifiers)) {
             try? data.write(to: progressFile, options: .atomic)
         }
+    }
+    
+    private func cleanOrphanedFiles(in rootFolder: URL, validKeys: Set<String>) -> Int {
+        let fileManager = FileManager.default
+        var trashedCount = 0
+
+        guard let enumerator = fileManager.enumerator(
+            at: rootFolder,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+
+        for case let fileURL as URL in enumerator {
+            if fileURL.lastPathComponent == "erreurs_export.txt" { continue }
+
+            let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey])
+            if resourceValues?.isRegularFile == true {
+                let folderPath = fileURL.deletingLastPathComponent().standardizedFileURL.path
+                let nameWithoutExt = fileURL.deletingPathExtension().lastPathComponent
+                let fileKey = folderPath + "/" + nameWithoutExt
+
+                if !validKeys.contains(fileKey) {
+                    do {
+                        try fileManager.trashItem(at: fileURL, resultingItemURL: nil)
+                        trashedCount += 1
+                    } catch {
+                        print("Erreur mise à la corbeille : \(fileURL.lastPathComponent)")
+                    }
+                }
+            }
+        }
+        return trashedCount
     }
     
 }

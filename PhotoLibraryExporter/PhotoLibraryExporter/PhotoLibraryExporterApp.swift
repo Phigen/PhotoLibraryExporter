@@ -14,6 +14,9 @@ struct PhotoLibraryExporterApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .onAppear {
+                    NotificationManager.shared.requestAuthorization()
+                }
         }
         .windowResizability(.contentSize)
         .commands {

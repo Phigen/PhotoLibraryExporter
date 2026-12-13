@@ -25,6 +25,19 @@ L'intégralité du code Swift et SwiftUI a été générée, ajustée et mise au
 * **Sécurité disque, anti-veille et reprise** : Empêche la mise en veille du Mac pendant le transfert, vérifie l'espace libre avant et pendant l'exportation (arrêt automatique sous 500 Mo), ignore les fichiers déjà exportés et permet la mise en pause/reprise.
 * **Notifications macOS et journal d'erreurs** : Affiche une bannière système à la fin de l'exportation avec un bouton pour ouvrir directement le dossier dans le Finder, et génère un fichier `erreurs_export.txt` en cas d'élément inaccessible.
 
+## Nouveautés de la version 2.3.0
+
+### ✨ Nouvelles fonctionnalités
+* **Estimation du poids et compteur de médias avant l'exportation :** L'interface affiche désormais le nombre exact d'albums et de médias sélectionnés ainsi qu'une estimation précise de l'espace disque requis avant de lancer la copie.
+* **Calcul hybride haute précision :** En mode *Format d'origine*, l'application lit la taille exacte des fichiers sources et des Live Photos (y compris DNG/RAW). Pour les formats convertis (JPEG, HEIC, TIFF, PNG), une estimation instantanée calibrée évalue le poids final selon la résolution et la compression choisie.
+* **Gestion fine des versions retouchées en Format d'origine :** Ajout d'une option *« Inclure également la version retouchée »* permettant de choisir entre la sauvegarde complète (`_originale` + `_modifiee`) ou l'exportation uniquement du fichier brut non retouché.
+
+### 🚀 Améliorations et corrections
+* **Nommage chronologique clair :** Les fichiers exportés suivent désormais le format `AAAA-MM-JJ_HHhMMmSS_hash` pour un tri chronologique naturel dans le Finder tout en évitant tout conflit de doublons.
+* **Synchronisation miroir ciblée et fluide :** Le nettoyage des fichiers obsolètes s'exécute désormais en arrière-plan (sans bloquer l'interface) et se limite strictement aux dossiers des albums sélectionnés.
+* **Compatibilité vidéo étendue :** Bascule automatique vers la copie du fichier brut d'origine lorsqu'une vidéo ancienne (comme certains fichiers `.AVI`) ne peut pas être réencodée par macOS.
+* **Détection intelligente des doublons :** Si l'option d'inclusion des versions retouchées est activée lors d'une seconde passe, l'application complète automatiquement les fichiers manquants sans réexporter toute la photothèque.
+
 ## Prérequis
 
 * **Système** : macOS 13.0 (Ventura) ou supérieur.

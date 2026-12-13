@@ -63,6 +63,12 @@ struct ContentView: View {
     @State private var includeUnassigned = false
     @State private var onlyEdited = false
     
+    // Estimation de la sélection
+    @State private var estimatedMediaCount = 0
+    @State private var estimatedBytes: Int64 = 0
+    @State private var isEstimatingSize = false
+    @State private var estimationTask: Task<Void, Never>?
+    
     // Format & Comportement
     @State private var selectedFormat: ImageExportFormat = .jpeg
     @State private var compressionQuality: Double = 0.95
@@ -90,6 +96,19 @@ struct ContentView: View {
     
     private var hasNothingSelected: Bool {
         selectedAlbumIDs.isEmpty && !includeUnassigned
+    }
+    
+    private var selectionSummaryText: String {
+        let albumCount = selectedAlbumIDs.count
+        var parts: [String] = []
+        if albumCount > 0 {
+            parts.append("\(albumCount) album\(albumCount > 1 ? "s" : "") sélectionné\(albumCount > 1 ? "s" : "")")
+        }
+        if includeUnassigned {
+            parts.append("photos hors albums")
+        }
+        let prefix = parts.joined(separator: " + ")
+        return "\(prefix) (\(estimatedMediaCount) média\(estimatedMediaCount > 1 ? "s" : ""))"
     }
     
     var body: some View {
@@ -123,6 +142,12 @@ struct ContentView: View {
         .task {
             await loadAlbums()
         }
+        .onChange(of: selectedAlbumIDs) { _ in triggerEstimation() }
+        .onChange(of: includeUnassigned) { _ in triggerEstimation() }
+        .onChange(of: onlyEdited) { _ in triggerEstimation() }
+        .onChange(of: selectedFormat) { _ in triggerEstimation() }
+        .onChange(of: includeEditedInOriginal) { _ in triggerEstimation() }
+        .onChange(of: compressTIFF) { _ in triggerEstimation() }
     }
     
     // MARK: - Sous-vues de l'interface
@@ -170,10 +195,35 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .disabled(availableAlbums.isEmpty)
-                .sheet(isPresented: $showingAlbumPicker) {
+                .sheet(isPresented: $showingAlbumPicker, onDismiss: {
+                    triggerEstimation()
+                }) {
                     AlbumSelectionSheet(albums: availableAlbums, selectedIDs: $selectedAlbumIDs)
                 }
-                
+                if !hasNothingSelected {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            if isEstimatingSize {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Calcul de la sélection en cours...")
+                            } else {
+                                Image(systemName: "photo.on.rectangle")
+                                Text(selectionSummaryText)
+                                    .bold()
+                            }
+                        }
+                        
+                        if !isEstimatingSize {
+                            HStack(spacing: 6) {
+                                Image(systemName: "internaldrive")
+                                Text("Poids total estimé : ~\(ByteCountFormatter.string(fromByteCount: estimatedBytes, countStyle: .file))")
+                            }
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
                 Divider()
                 
                 Toggle("Inclure les photos hors albums", isOn: $includeUnassigned)
@@ -493,7 +543,7 @@ struct ContentView: View {
                 }
                 
                 statusText = "Album « \(safeAlbumName) » — Exportés : \(exportedCount)"
-                if await exportSingleAsset(asset: asset, manager: imageManager, folder: albumFolder, index: 0) != nil {
+                if await exportSingleAsset(asset: asset, manager: imageManager, folder: albumFolder) != nil {
                     exportedCount += 1
                     completedIDs.insert(taskKey)
                     if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
@@ -547,7 +597,7 @@ struct ContentView: View {
                 }
                 
                 statusText = "Hors albums (\(yearFolderName)) — Exportés : \(exportedCount)"
-                if await exportSingleAsset(asset: asset, manager: imageManager, folder: targetFolder, index: 0) != nil {
+                if await exportSingleAsset(asset: asset, manager: imageManager, folder: targetFolder) != nil {
                     exportedCount += 1
                     completedIDs.insert(taskKey)
                     if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
@@ -597,7 +647,7 @@ struct ContentView: View {
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         updateFreeSpaceLabel(for: rootURL)
     }
-
+    
     // MARK: - Helpers de nommage et d'écriture
     private func makeBaseName(for asset: PHAsset) -> String {
         let digest = SHA256.hash(data: Data(asset.localIdentifier.utf8))
@@ -612,7 +662,7 @@ struct ContentView: View {
         formatter.dateFormat = "yyyy-MM-dd_HH'h'mm'm'ss"
         return "\(formatter.string(from: date))_\(shortID)"
     }
-
+    
     private func makeFileKey(for asset: PHAsset, in folder: URL) -> String {
         return folder.standardizedFileURL.path + "/" + makeBaseName(for: asset)
     }
@@ -621,7 +671,7 @@ struct ContentView: View {
         return fileName.hasPrefix(baseName + ".") || fileName.hasPrefix(baseName + "_")
     }
     
-    private func exportSingleAsset(asset: PHAsset, manager: PHImageManager, folder: URL, index: Int) async -> String? {
+    private func exportSingleAsset(asset: PHAsset, manager: PHImageManager, folder: URL) async -> String? {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let baseName = makeBaseName(for: asset)
@@ -749,7 +799,7 @@ struct ContentView: View {
         if selectedFormat == .original {
             return try await exportOriginalVideoResources(asset: asset, folder: folder, baseName: baseName)
         }
-
+        
         let options = PHVideoRequestOptions()
         options.version = .current
         options.deliveryMode = .highQualityFormat
@@ -790,7 +840,7 @@ struct ContentView: View {
             return try await exportOriginalVideoResources(asset: asset, folder: folder, baseName: baseName)
         }
     }
-
+    
     private func exportOriginalVideoResources(asset: PHAsset, folder: URL, baseName: String) async throws -> [URL] {
         let resources = PHAssetResource.assetResources(for: asset)
         let original = resources.first { $0.type == .video }
@@ -814,7 +864,7 @@ struct ContentView: View {
         }
         return writtenURLs
     }
-
+    
     private func convertImagePreservingMetadata(from imageData: Data, to targetType: UTType, quality: CGFloat?, compressTIFF: Bool) -> Data? {
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
@@ -906,25 +956,25 @@ struct ContentView: View {
     nonisolated static func cleanOrphanedFiles(in targetFolders: Set<URL>, validKeys: Set<String>) -> Int {
         let fileManager = FileManager.default
         var trashedCount = 0
-
+        
         for folder in targetFolders {
             guard let files = try? fileManager.contentsOfDirectory(
                 at: folder,
                 includingPropertiesForKeys: [.isRegularFileKey],
                 options: [.skipsHiddenFiles]
             ) else { continue }
-
+            
             for fileURL in files {
                 let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey])
                 if resourceValues?.isRegularFile == true {
                     let folderPath = folder.standardizedFileURL.path
                     let fileName = fileURL.lastPathComponent
                     let fullPath = folderPath + "/" + fileName
-
+                    
                     let isValid = validKeys.contains { key in
                         fullPath.hasPrefix(key + ".") || fullPath.hasPrefix(key + "_")
                     }
-
+                    
                     if !isValid {
                         do {
                             try fileManager.trashItem(at: fileURL, resultingItemURL: nil)
@@ -937,6 +987,125 @@ struct ContentView: View {
             }
         }
         return trashedCount
+    }
+    
+    private func triggerEstimation() {
+        estimationTask?.cancel()
+        if hasNothingSelected {
+            estimatedMediaCount = 0
+            estimatedBytes = 0
+            isEstimatingSize = false
+            return
+        }
+        
+        isEstimatingSize = true
+        let albumsSnapshot = selectedAlbumIDs
+        let unassignedSnapshot = includeUnassigned
+        let editedOnlySnapshot = onlyEdited
+        let formatSnapshot = selectedFormat
+        let includeEditedOrigSnapshot = includeEditedInOriginal
+        let compressTIFFSnapshot = compressTIFF
+        
+        estimationTask = Task.detached(priority: .utility) {
+            let result = Self.computeSelectionEstimate(
+                selectedAlbumIDs: albumsSnapshot,
+                includeUnassigned: unassignedSnapshot,
+                onlyEdited: editedOnlySnapshot,
+                format: formatSnapshot,
+                includeEditedInOriginal: includeEditedOrigSnapshot,
+                compressTIFF: compressTIFFSnapshot
+            )
+            if !Task.isCancelled {
+                await MainActor.run {
+                    self.estimatedMediaCount = result.count
+                    self.estimatedBytes = result.bytes
+                    self.isEstimatingSize = false
+                }
+            }
+        }
+    }
+    
+    nonisolated static func computeSelectionEstimate(
+        selectedAlbumIDs: Set<String>,
+        includeUnassigned: Bool,
+        onlyEdited: Bool,
+        format: ImageExportFormat,
+        includeEditedInOriginal: Bool,
+        compressTIFF: Bool
+    ) -> (count: Int, bytes: Int64) {
+        var totalCount = 0
+        var totalBytes: Int64 = 0
+        var assetsInAlbums = Set<String>()
+        
+        let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+        
+        func accumulateSize(for asset: PHAsset) {
+            if onlyEdited && !asset.hasAdjustments { return }
+            totalCount += 1
+            
+            // 1. Mode ORIGINAL : lecture de la taille réelle exacte sur le disque/iCloud
+            if format == .original {
+                let resources = PHAssetResource.assetResources(for: asset)
+                for resource in resources {
+                    let size = (resource.value(forKey: "fileSize") as? Int64) ?? 0
+                    if resource.type == .fullSizePhoto || resource.type == .fullSizeVideo {
+                        if includeEditedInOriginal && asset.hasAdjustments {
+                            totalBytes += size
+                        }
+                    } else if resource.type == .photo || resource.type == .alternatePhoto || resource.type == .video || resource.type == .pairedVideo {
+                        totalBytes += size
+                    }
+                }
+                return
+            }
+            
+            // 2. Autres formats (JPEG, HEIC, TIFF, PNG) : estimation instantanée par pixels/durée
+            let pixels = Double(max(1, asset.pixelWidth * asset.pixelHeight))
+            if asset.mediaType == .video {
+                totalBytes += Int64(max(1.0, asset.duration) * 3_500_000) // ~3,5 Mo/s (plus réaliste pour la 4K)
+            } else if asset.mediaType == .image {
+                let bytesPerPixel: Double
+                switch format {
+                case .jpeg: bytesPerPixel = 0.20
+                case .heic: bytesPerPixel = 0.12
+                case .tiff: bytesPerPixel = compressTIFF ? 1.45 : 3.00
+                case .png:  bytesPerPixel = 1.05
+                case .original: bytesPerPixel = 0.35
+                }
+                totalBytes += Int64(pixels * bytesPerPixel)
+            }
+        }
+        
+        for i in 0..<albums.count {
+            if Task.isCancelled { return (0, 0) }
+            let album = albums.object(at: i)
+            let assets = PHAsset.fetchAssets(in: album, options: nil)
+            let isSelected = selectedAlbumIDs.contains(album.localIdentifier)
+            
+            for j in 0..<assets.count {
+                if Task.isCancelled { return (0, 0) }
+                let asset = assets.object(at: j)
+                if includeUnassigned {
+                    assetsInAlbums.insert(asset.localIdentifier)
+                }
+                if isSelected {
+                    accumulateSize(for: asset)
+                }
+            }
+        }
+        
+        if includeUnassigned {
+            let allAssets = PHAsset.fetchAssets(with: nil)
+            for k in 0..<allAssets.count {
+                if Task.isCancelled { return (0, 0) }
+                let asset = allAssets.object(at: k)
+                if !assetsInAlbums.contains(asset.localIdentifier) {
+                    accumulateSize(for: asset)
+                }
+            }
+        }
+        
+        return (totalCount, totalBytes)
     }
 }
 

@@ -36,7 +36,10 @@ L'intégralité du code Swift et SwiftUI a été générée, ajustée et mise au
 1. Rendez-vous dans la section **[Releases](../../releases)** à droite de cette page.
 2. Téléchargez la dernière version du fichier `.zip`.
 3. Glissez l'application dans votre dossier **Applications**.
-4. **Premier lancement** : Comme l'application n'est pas signée par un compte développeur Apple payant, macOS peut afficher une alerte de sécurité. Faites un **clic droit** sur l'application, choisissez **Ouvrir**, puis cliquez à nouveau sur **Ouvrir** dans la fenêtre de confirmation.
+4. Premier lancement : Comme l'application n'est pas signée via un compte développeur Apple payant, macOS peut afficher une alerte de sécurité lors de la première ouverture :
+   -  Faites un **clic droit** sur `PhotoLibraryExporter.app` et choisissez **Ouvrir**, puis cliquez à nouveau sur **Ouvrir** dans la fenêtre de confirmation.
+   -  Sur *macOS Sequoia 15 et versions ultérieures* : Si l'option **Ouvrir** n'apparaît pas dans la fenêtre d'alerte, cliquez sur **OK**, ouvrez **Réglages Système > Confidentialité et sécurité**, descendez jusqu'à la section *Sécurité* et cliquez sur **Ouvrir quand même**.
+
 
 ### Option 2 : Compiler le projet depuis Xcode
 1. Clonez ou téléchargez ce dépôt sur votre Mac.

@@ -25,6 +25,13 @@ L'intégralité du code Swift et SwiftUI a été générée, ajustée et mise au
 * **Sécurité disque, anti-veille et reprise** : Empêche la mise en veille du Mac pendant le transfert, vérifie l'espace libre avant et pendant l'exportation (arrêt automatique sous 500 Mo), ignore les fichiers déjà exportés et permet la mise en pause/reprise.
 * **Notifications macOS et journal d'erreurs** : Affiche une bannière système à la fin de l'exportation avec un bouton pour ouvrir directement le dossier dans le Finder, et génère un fichier `erreurs_export.txt` en cas d'élément inaccessible.
 
+## Nouveautés de la version 2.4.0
+
+### ✨ Nouvelles fonctionnalités
+* **Nommage chronologique séquentiel (`_01`, `_02`...) :** Les fichiers suivent désormais le format lisible `AAAA-MM-JJ_HHhMMmSS_01` (en heure locale de prise de vue) pour garantir un tri chronologique naturel dans le Finder, y compris pour les rafales prises dans la même seconde.
+* **Registre permanent sécurisé :** Ajout d'un carnet d'indexation stocké dans `~/Library/Application Support/PhotoLibraryExporter/export_names.json` avec cache mémoire par dossier, assurant que chaque photo conserve son numéro à vie lors des synchronisations ultérieures.
+* **Estimation dynamique et hybride du poids :** L'interface affiche le nombre total de médias sélectionnés et calcule l'espace disque requis en temps réel selon le format choisi, le curseur de qualité (JPEG/HEIC), la compression LZW (TIFF) ou la taille exacte des fichiers sources (Format d'origine, RAW/DNG et Live Photos inclus).
+
 ## Nouveautés de la version 2.3.0
 
 ### ✨ Nouvelles fonctionnalités

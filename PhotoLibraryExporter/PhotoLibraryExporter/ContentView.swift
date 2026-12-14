@@ -148,6 +148,7 @@ struct ContentView: View {
         .onChange(of: selectedFormat) { _ in triggerEstimation() }
         .onChange(of: includeEditedInOriginal) { _ in triggerEstimation() }
         .onChange(of: compressTIFF) { _ in triggerEstimation() }
+        .onChange(of: compressionQuality) { _ in triggerEstimation() }
     }
     
     // MARK: - Sous-vues de l'interface
@@ -472,6 +473,7 @@ struct ContentView: View {
         exportedCount = 0
         errorCount = 0
         validFileKeys.removeAll()
+        FileNameRegistry.shared.resetCache()
         var errorLogs: [String] = []
         progress = 0
         var stoppedForDiskFull = false
@@ -534,8 +536,18 @@ struct ContentView: View {
                 
                 if onlyEdited && !asset.hasAdjustments { continue }
                 
-                let fileKey = makeFileKey(for: asset, in: albumFolder)
-                validFileKeys.insert(fileKey)
+                let fileKey: String
+
+                do {
+                    fileKey = try makeFileKey(for: asset, in: albumFolder)
+                    validFileKeys.insert(fileKey)
+                } catch {
+                    errorCount += 1
+                    errorLogs.append(
+                        "[Album : \(safeAlbumName)] Registre des noms : \(error.localizedDescription)"
+                    )
+                    continue
+                }
                 
                 let taskKey = "\(album.localIdentifier)_\(asset.localIdentifier)"
                 if resumeFromLastInterruption && completedIDs.contains(taskKey) {
@@ -588,8 +600,18 @@ struct ContentView: View {
                     .appendingPathComponent(yearFolderName, isDirectory: true)
                 syncedFolders.insert(targetFolder.standardizedFileURL)
                 
-                let fileKey = makeFileKey(for: asset, in: targetFolder)
-                validFileKeys.insert(fileKey)
+                let fileKey: String
+
+                do {
+                    fileKey = try makeFileKey(for: asset, in: targetFolder)
+                    validFileKeys.insert(fileKey)
+                } catch {
+                    errorCount += 1
+                    errorLogs.append(
+                        "[Hors album] Registre des noms : \(error.localizedDescription)"
+                    )
+                    continue
+                }
                 
                 let taskKey = "unassigned_\(asset.localIdentifier)"
                 if resumeFromLastInterruption && completedIDs.contains(taskKey) {
@@ -614,6 +636,14 @@ struct ContentView: View {
         }
         
         saveCompletedIdentifiers(completedIDs, to: rootURL)
+
+        do {
+            try FileNameRegistry.shared.save()
+        } catch {
+            errorCount += 1
+            errorLogs.append("Erreur de sauvegarde du registre : \(error.localizedDescription)")
+        }
+
         if !errorLogs.isEmpty {
             let logURL = rootURL.appendingPathComponent("erreurs_export.txt")
             try? errorLogs.joined(separator: "\n").write(to: logURL, atomically: true, encoding: .utf8)
@@ -649,22 +679,15 @@ struct ContentView: View {
     }
     
     // MARK: - Helpers de nommage et d'écriture
-    private func makeBaseName(for asset: PHAsset) -> String {
-        let digest = SHA256.hash(data: Data(asset.localIdentifier.utf8))
-        let shortID = digest.prefix(3).map { String(format: "%02x", $0) }.joined()
-        
-        guard let date = asset.creationDate else {
-            return "0000-00-00_00h00m00_\(shortID)"
-        }
-        
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd_HH'h'mm'm'ss"
-        return "\(formatter.string(from: date))_\(shortID)"
+
+
+    private func makeBaseName(for asset: PHAsset, in folder: URL) throws -> String {
+        return try FileNameRegistry.shared.baseName(for: asset, in: folder)
     }
-    
-    private func makeFileKey(for asset: PHAsset, in folder: URL) -> String {
-        return folder.standardizedFileURL.path + "/" + makeBaseName(for: asset)
+
+    private func makeFileKey(for asset: PHAsset, in folder: URL) throws -> String {
+        let baseName = try makeBaseName(for: asset, in: folder)
+        return folder.standardizedFileURL.path + "/" + baseName
     }
     
     private func matchesBaseName(_ fileName: String, baseName: String) -> Bool {
@@ -674,8 +697,8 @@ struct ContentView: View {
     private func exportSingleAsset(asset: PHAsset, manager: PHImageManager, folder: URL) async -> String? {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let baseName = makeBaseName(for: asset)
-            let fileKey = makeFileKey(for: asset, in: folder)
+            let baseName = try makeBaseName(for: asset, in: folder)
+            let fileKey = folder.standardizedFileURL.path + "/" + baseName
             
             if let existingFiles = try? FileManager.default.contentsOfDirectory(atPath: folder.path) {
                 let matchingFiles = existingFiles.filter { matchesBaseName($0, baseName: baseName) }
@@ -1005,6 +1028,7 @@ struct ContentView: View {
         let formatSnapshot = selectedFormat
         let includeEditedOrigSnapshot = includeEditedInOriginal
         let compressTIFFSnapshot = compressTIFF
+        let qualitySnapshot = compressionQuality
         
         estimationTask = Task.detached(priority: .utility) {
             let result = Self.computeSelectionEstimate(
@@ -1013,7 +1037,8 @@ struct ContentView: View {
                 onlyEdited: editedOnlySnapshot,
                 format: formatSnapshot,
                 includeEditedInOriginal: includeEditedOrigSnapshot,
-                compressTIFF: compressTIFFSnapshot
+                compressTIFF: compressTIFFSnapshot,
+                quality: qualitySnapshot
             )
             if !Task.isCancelled {
                 await MainActor.run {
@@ -1031,7 +1056,8 @@ struct ContentView: View {
         onlyEdited: Bool,
         format: ImageExportFormat,
         includeEditedInOriginal: Bool,
-        compressTIFF: Bool
+        compressTIFF: Bool,
+        quality: Double
     ) -> (count: Int, bytes: Int64) {
         var totalCount = 0
         var totalBytes: Int64 = 0
@@ -1066,11 +1092,18 @@ struct ContentView: View {
             } else if asset.mediaType == .image {
                 let bytesPerPixel: Double
                 switch format {
-                case .jpeg: bytesPerPixel = 0.20
-                case .heic: bytesPerPixel = 0.12
-                case .tiff: bytesPerPixel = compressTIFF ? 1.45 : 3.00
-                case .png:  bytesPerPixel = 1.05
-                case .original: bytesPerPixel = 0.35
+                case .jpeg:
+                     // Passe de ~0.12 (à 50%) à ~0.32 (à 100%), soit ~0.29 à 95%
+                     bytesPerPixel = 0.10 + pow(quality, 2) * 0.22
+                 case .heic:
+                     // Passe de ~0.07 (à 50%) à ~0.20 (à 100%), soit ~0.18 à 95%
+                     bytesPerPixel = 0.05 + pow(quality, 2) * 0.15
+                 case .tiff:
+                     bytesPerPixel = compressTIFF ? 1.45 : 3.00
+                 case .png:
+                     bytesPerPixel = 1.05
+                 case .original:
+                     bytesPerPixel = 0.35
                 }
                 totalBytes += Int64(pixels * bytesPerPixel)
             }
@@ -1106,6 +1139,164 @@ struct ContentView: View {
         }
         
         return (totalCount, totalBytes)
+    }
+}
+
+
+// MARK: - Registre permanent des noms de fichiers
+
+// MARK: - Registre permanent des noms de fichiers
+
+final class FileNameRegistry {
+    static let shared = FileNameRegistry()
+
+    private var assignedNames: [String: String] = [:]
+    private var folderFilesCache: [String: Set<String>] = [:]
+    private let registryURL: URL
+    private let lock = NSLock()
+    private var loadError: Error?
+
+    private init() {
+        let appSupport = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first!
+
+        let appFolder = appSupport.appendingPathComponent(
+            "PhotoLibraryExporter",
+            isDirectory: true
+        )
+
+        registryURL = appFolder.appendingPathComponent("export_names.json")
+
+        if FileManager.default.fileExists(atPath: registryURL.path) {
+            do {
+                let data = try Data(contentsOf: registryURL)
+                assignedNames = try JSONDecoder().decode(
+                    [String: String].self,
+                    from: data
+                )
+            } catch {
+                // Ne surtout pas repartir avec un registre vide :
+                // cela pourrait modifier les noms déjà attribués.
+                loadError = error
+            }
+        }
+    }
+
+    func baseName(for asset: PHAsset, in folder: URL) throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
+
+        if let loadError {
+            throw loadError
+        }
+
+        let folderPath = folder.standardizedFileURL.path
+        let assetKey = "\(folderPath)|\(asset.localIdentifier)"
+
+        // Un nom déjà attribué ne doit jamais changer.
+        if let existing = assignedNames[assetKey] {
+            return existing
+        }
+
+        let datePrefix: String
+        if let date = asset.creationDate {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd_HH'h'mm'm'ss"
+            datePrefix = formatter.string(from: date)
+        } else {
+            datePrefix = "0000-00-00_00h00m00"
+        }
+
+        // Noms déjà attribués dans ce dossier pour cette seconde.
+        let folderPrefix = "\(folderPath)|"
+        let dateNamePrefix = datePrefix + "_"
+
+        let usedNames = Set(
+            assignedNames
+                .filter { $0.key.hasPrefix(folderPrefix) }
+                .map { $0.value }
+                .filter { $0.hasPrefix(dateNamePrefix) }
+        )
+
+        // Chargement unique du contenu du dossier dans le cache mémoire.
+        let existingFiles: Set<String>
+        if let cached = folderFilesCache[folderPath] {
+            existingFiles = cached
+        } else {
+            let filesOnDisk: [String]
+            if FileManager.default.fileExists(atPath: folder.path) {
+                filesOnDisk = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            } else {
+                filesOnDisk = []
+            }
+            let setOnDisk = Set(filesOnDisk)
+            folderFilesCache[folderPath] = setOnDisk
+            existingFiles = setOnDisk
+        }
+
+        // Recherche du plus petit numéro disponible (01, 02, 03...).
+        var index = 1
+        var candidate: String
+
+        repeat {
+            candidate = String(format: "%@_%02d", datePrefix, index)
+            index += 1
+        } while usedNames.contains(candidate)
+            || existingFiles.contains {
+                $0 == candidate
+                    || $0.hasPrefix(candidate + ".")
+                    || $0.hasPrefix(candidate + "_")
+            }
+
+        // Attribution, mise à jour du cache et sauvegarde immédiate.
+        assignedNames[assetKey] = candidate
+        folderFilesCache[folderPath, default: []].insert(candidate)
+
+        do {
+            try saveLocked()
+        } catch {
+            assignedNames.removeValue(forKey: assetKey)
+            folderFilesCache[folderPath]?.remove(candidate)
+            throw error
+        }
+
+        return candidate
+    }
+
+    func resetCache() {
+        lock.lock()
+        defer { lock.unlock() }
+        folderFilesCache.removeAll()
+    }
+
+    func save() throws {
+        lock.lock()
+        defer { lock.unlock() }
+
+        if let loadError {
+            throw loadError
+        }
+
+        try saveLocked()
+    }
+
+    private func saveLocked() throws {
+        let folder = registryURL.deletingLastPathComponent()
+
+        try FileManager.default.createDirectory(
+            at: folder,
+            withIntermediateDirectories: true
+        )
+
+        let data = try JSONEncoder().encode(assignedNames)
+
+        try data.write(
+            to: registryURL,
+            options: .atomic
+        )
     }
 }
 

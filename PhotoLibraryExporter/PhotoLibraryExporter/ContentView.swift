@@ -1195,11 +1195,6 @@ final class FileNameRegistry {
         let folderPath = folder.standardizedFileURL.path
         let assetKey = "\(folderPath)|\(asset.localIdentifier)"
 
-        // Un nom déjà attribué ne doit jamais changer.
-        if let existing = assignedNames[assetKey] {
-            return existing
-        }
-
         let datePrefix: String
         if let date = asset.creationDate {
             let formatter = DateFormatter()
@@ -1208,6 +1203,11 @@ final class FileNameRegistry {
             datePrefix = formatter.string(from: date)
         } else {
             datePrefix = "0000-00-00_00h00m00"
+        }
+
+        // Conserve le nom existant uniquement si la date n'a pas été modifiée dans Apple Photos.
+        if let existing = assignedNames[assetKey], existing.hasPrefix(datePrefix + "_") {
+            return existing
         }
 
         // Noms déjà attribués dans ce dossier pour cette seconde.

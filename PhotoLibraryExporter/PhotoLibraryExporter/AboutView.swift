@@ -17,7 +17,7 @@ struct AboutView: View {
 
             // Titre et version
             VStack(spacing: 4) {
-                Text("PhotoLibraryExporter")
+                Text("PhotoSuite")
                     .font(.title2)
                     .fontWeight(.bold)
 
@@ -52,7 +52,7 @@ struct AboutView: View {
                 .padding(.top, 4)
 
             // Lien vers votre dépôt GitHub (remplacez l'URL par la vôtre)
-            if let githubURL = URL(string: "https://github.com/Phigen/PhotoLibraryExporter") {
+            if let githubURL = URL(string: "https://github.com/Phigen/PhotoSuite") {
                 Link("Voir le projet sur GitHub", destination: githubURL)
                     .font(.footnote)
             }

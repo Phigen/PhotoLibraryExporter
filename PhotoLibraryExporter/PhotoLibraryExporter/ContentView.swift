@@ -56,6 +56,7 @@ struct ContentView: View {
     @State private var destinationURL: URL?
     @State private var freeSpaceText = ""
     @State private var freeSpaceColor: Color = .secondary
+    @State private var albumSearchText = ""
     
     // Source & Filtres
     @State private var availableAlbums: [AlbumItem] = []
@@ -111,44 +112,199 @@ struct ContentView: View {
         return "\(prefix) (\(estimatedMediaCount) média\(estimatedMediaCount > 1 ? "s" : ""))"
     }
     
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            
-            // 1. En-tête
-            headerView
-            
-            // 2. Grille à 2 colonnes
-            HStack(alignment: .top, spacing: 16) {
-                sourceCard
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                formatCard
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .disabled(isExporting)
-            
-            // 3. Carte Destination
-            destinationCard
-            
-            // 4. Barre de statut et progression
-            progressCard
-            
-            // 5. Barre d'actions
-            actionButtons
+    private var filteredAlbums: [AlbumItem] {
+        if albumSearchText.isEmpty {
+            return availableAlbums
         }
-        .padding(24)
-        .frame(width: 760)
-        .fixedSize(horizontal: false, vertical: true)
+        return availableAlbums.filter { $0.title.localizedCaseInsensitiveContains(albumSearchText) }
+    }
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            // Contenu principal en 2 colonnes (identique à Dates & Titres)
+            HStack(spacing: 0) {
+                
+                // COLONNE DE GAUCHE : Format & Destination
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Label("Paramètres d'exportation", systemImage: "slider.horizontal.3")
+                            .font(.headline)
+
+                        formatCard
+                        destinationCard
+
+                        Spacer()
+                    }
+                    .padding(18)
+                }
+                .frame(width: 340)
+                .background(.ultraThinMaterial)
+                .disabled(isExporting)
+
+                Divider()
+
+                // COLONNE DE DROITE : Sélection directe des albums & Filtres
+                VStack(alignment: .leading, spacing: 12) {
+                    // En-tête de la liste d'albums
+                    HStack {
+                        Text("Albums à exporter (\(selectedAlbumIDs.count) / \(availableAlbums.count))")
+                            .font(.headline)
+
+                        Spacer()
+
+                        Button("Tout") {
+                            selectedAlbumIDs = Set(availableAlbums.map(\.id))
+                        }
+                        .controlSize(.small)
+                        .disabled(availableAlbums.isEmpty || isExporting)
+
+                        Button("Aucun") {
+                            selectedAlbumIDs.removeAll()
+                        }
+                        .controlSize(.small)
+                        .disabled(selectedAlbumIDs.isEmpty || isExporting)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 18)
+
+                    // Barre de recherche + Options globales
+                    HStack(spacing: 12) {
+                        HStack {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(.secondary)
+                            TextField("Filtrer les albums...", text: $albumSearchText)
+                                .textFieldStyle(.plain)
+                            if !albumSearchText.isEmpty {
+                                Button {
+                                    albumSearchText = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(6)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
+                        .frame(maxWidth: 240)
+
+                        Spacer()
+
+                        Toggle("Photos hors albums", isOn: $includeUnassigned)
+                            .toggleStyle(.checkbox)
+
+                        Toggle("Retouchés uniquement", isOn: $onlyEdited)
+                            .toggleStyle(.checkbox)
+                    }
+                    .padding(.horizontal, 18)
+                    .disabled(isExporting)
+
+                    // Liste directe des albums avec cases à cocher
+                    if availableAlbums.isEmpty {
+                        ContentUnavailableView(
+                            "Aucun album trouvé",
+                            systemImage: "rectangle.stack",
+                            description: Text("Vérifiez l'accès à la photothèque Apple Photos.")
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        List(filteredAlbums) { album in
+                            HStack {
+                                Toggle(isOn: Binding(
+                                    get: { selectedAlbumIDs.contains(album.id) },
+                                    set: { isSelected in
+                                        if isSelected {
+                                            selectedAlbumIDs.insert(album.id)
+                                        } else {
+                                            selectedAlbumIDs.remove(album.id)
+                                        }
+                                    }
+                                )) {
+                                    Text(album.title)
+                                        .lineLimit(1)
+                                }
+                                .toggleStyle(.checkbox)
+
+                                Spacer()
+
+                                Text("\(album.count)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        .listStyle(.inset(alternatesRowBackgrounds: true))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 18)
+                        .disabled(isExporting)
+                    }
+
+                    // Bandeau résumé de l'estimation en bas de la liste
+                    if !hasNothingSelected {
+                        HStack(spacing: 12) {
+                            if isEstimatingSize {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Calcul de la sélection en cours...")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Label(selectionSummaryText, systemImage: "photo.on.rectangle")
+                                    .font(.caption.weight(.medium))
+                                Spacer()
+                                Label("~\(ByteCountFormatter.string(fromByteCount: estimatedBytes, countStyle: .file))", systemImage: "internaldrive")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 10)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            Divider()
+
+            // BARRE DU BAS : Progression + Boutons d'action (alignée sur l'onglet 1)
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(statusText)
+                        .font(.subheadline)
+                        .foregroundStyle(errorCount > 0 ? .red : .secondary)
+                        .lineLimit(1)
+
+                    if isExporting || progress > 0 {
+                        ProgressView(value: progress)
+                            .progressViewStyle(.linear)
+                            .frame(maxWidth: 320)
+                    }
+                }
+
+                Spacer()
+
+                actionButtons
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(.bar)
+        }
         .task {
             await loadAlbums()
         }
-        .onChange(of: selectedAlbumIDs) { _ in triggerEstimation() }
-        .onChange(of: includeUnassigned) { _ in triggerEstimation() }
-        .onChange(of: onlyEdited) { _ in triggerEstimation() }
-        .onChange(of: selectedFormat) { _ in triggerEstimation() }
-        .onChange(of: includeEditedInOriginal) { _ in triggerEstimation() }
-        .onChange(of: compressTIFF) { _ in triggerEstimation() }
-        .onChange(of: compressionQuality) { _ in triggerEstimation() }
+        .onChange(of: selectedAlbumIDs) { _, _ in triggerEstimation() }
+        .onChange(of: includeUnassigned) { _, _ in triggerEstimation() }
+        .onChange(of: onlyEdited) { _, _ in triggerEstimation() }
+        .onChange(of: selectedFormat) { _, _ in triggerEstimation() }
+        .onChange(of: includeEditedInOriginal) { _, _ in triggerEstimation() }
+        .onChange(of: compressTIFF) { _, _ in triggerEstimation() }
+        .onChange(of: compressionQuality) { _, _ in triggerEstimation() }
     }
     
     // MARK: - Sous-vues de l'interface
@@ -301,29 +457,30 @@ struct ContentView: View {
             }
             .padding(8)
         } label: {
-            Label("2. Format & Fichiers", systemImage: "slider.horizontal.3")
+            Label("Format & Fichiers", systemImage: "slider.horizontal.3")
                 .font(.headline)
         }
     }
     
     private var destinationCard: some View {
         GroupBox {
-            HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 Button {
                     selectFolder()
                 } label: {
                     Label("Parcourir...", systemImage: "folder")
+                        .frame(maxWidth: .infinity)
                 }
                 .controlSize(.large)
                 .disabled(isExporting)
-                
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text(destinationURL?.path ?? "Aucun dossier de destination sélectionné")
                         .font(.callout.weight(.medium))
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .truncationMode(.middle)
                         .foregroundStyle(destinationURL == nil ? .secondary : .primary)
-                    
+
                     if !freeSpaceText.isEmpty {
                         HStack(spacing: 6) {
                             Image(systemName: "internaldrive")
@@ -337,14 +494,14 @@ struct ContentView: View {
                         .foregroundStyle(hasEnoughDiskSpace ? freeSpaceColor : .red)
                     }
                 }
-                Spacer()
             }
             .padding(8)
         } label: {
-            Label("3. Destination", systemImage: "externaldrive.fill")
+            Label("Destination", systemImage: "externaldrive.fill")
                 .font(.headline)
         }
     }
+    
     private var progressCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             ProgressView(value: progress)
@@ -372,6 +529,7 @@ struct ContentView: View {
         .padding(12)
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
+    
     private var actionButtons: some View {
         HStack(spacing: 12) {
             if hasNothingSelected && !availableAlbums.isEmpty {
@@ -406,6 +564,7 @@ struct ContentView: View {
             }
         }
     }
+    
     // MARK: - Logique Métier & Exportation
     private func selectFolder() {
         let panel = NSOpenPanel()
@@ -417,6 +576,7 @@ struct ContentView: View {
             updateFreeSpaceLabel(for: url)
         }
     }
+    
     private func availableDiskSpace(for url: URL) -> Int64? {
         if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
            let freeSize = attributes[.systemFreeSize] as? NSNumber {
@@ -424,6 +584,7 @@ struct ContentView: View {
         }
         return nil
     }
+    
     private func updateFreeSpaceLabel(for url: URL) {
         guard let capacity = availableDiskSpace(for: url) else {
             freeSpaceText = ""
@@ -431,6 +592,7 @@ struct ContentView: View {
         }
         updateFreeSpaceLabel(bytes: capacity)
     }
+    
     private func updateFreeSpaceLabel(bytes capacity: Int64) {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useGB, .useTB]

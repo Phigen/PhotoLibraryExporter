@@ -5,16 +5,16 @@ struct PhotoLibraryExporterApp: App {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        WindowGroup("PhotoSuite") {
+            MainContainerView()
                 .onAppear {
                     NotificationManager.shared.requestAuthorization()
                 }
         }
-        .windowResizability(.contentSize)
+        .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .appInfo) {
-                Button("À propos de PhotoLibraryExporter") {
+                Button("À propos de PhotoSuite") {
                     openWindow(id: "about")
                 }
             }

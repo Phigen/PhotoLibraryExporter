@@ -74,7 +74,6 @@ struct ContentView: View {
     @State private var compressionQuality: Double = 0.95
     @State private var compressTIFF = true
     @State private var skipExistingFiles = false
-    @State private var resumeFromLastInterruption = false
     @State private var mirrorSyncEnabled = false
     @State private var includeEditedInOriginal = true
     
@@ -290,9 +289,6 @@ struct ContentView: View {
                 Toggle("Ignorer les fichiers déjà exportés", isOn: $skipExistingFiles)
                     .toggleStyle(.checkbox)
                 
-                Toggle("Reprendre après une interruption", isOn: $resumeFromLastInterruption)
-                    .toggleStyle(.checkbox)
-                
                 Toggle("Synchronisation miroir", isOn: $mirrorSyncEnabled)
                     .toggleStyle(.checkbox)
                 Text("Place les fichiers retirés d'Apple Photos dans la Corbeille (si 0 erreur).")
@@ -448,6 +444,7 @@ struct ContentView: View {
             freeSpaceColor = .secondary
         }
     }
+    
     private func startExport() async {
         guard let rootURL = destinationURL else { return }
         let remainingBytes = availableDiskSpace(for: rootURL) ?? 0
@@ -469,7 +466,6 @@ struct ContentView: View {
             return
         }
         
-        var completedIDs: Set<String> = resumeFromLastInterruption ? loadCompletedIdentifiers(from: rootURL) : []
         exportedCount = 0
         errorCount = 0
         validFileKeys.removeAll()
@@ -505,6 +501,7 @@ struct ContentView: View {
         var processed = 0
         let imageManager = PHImageManager.default()
         var syncedFolders: Set<URL> = []
+        
         // 1. Exportation des albums
         for i in 0..<albums.count {
             if Task.isCancelled || stoppedForDiskFull { break }
@@ -519,10 +516,8 @@ struct ContentView: View {
             syncedFolders.insert(albumFolder.standardizedFileURL)
             
             for j in 0..<assets.count {
-                if Task.isCancelled {
-                    saveCompletedIdentifiers(completedIDs, to: rootURL)
-                    break
-                }
+                if Task.isCancelled { break }
+                
                 // Contrôle de sécurité toutes les 10 photos traitées
                 if processed % 10 == 0,
                    let freeBytes = availableDiskSpace(for: rootURL),
@@ -537,28 +532,18 @@ struct ContentView: View {
                 if onlyEdited && !asset.hasAdjustments { continue }
                 
                 let fileKey: String
-
                 do {
                     fileKey = try makeFileKey(for: asset, in: albumFolder)
                     validFileKeys.insert(fileKey)
                 } catch {
                     errorCount += 1
-                    errorLogs.append(
-                        "[Album : \(safeAlbumName)] Registre des noms : \(error.localizedDescription)"
-                    )
-                    continue
-                }
-                
-                let taskKey = "\(album.localIdentifier)_\(asset.localIdentifier)"
-                if resumeFromLastInterruption && completedIDs.contains(taskKey) {
+                    errorLogs.append("[Album : \(safeAlbumName)] Registre des noms : \(error.localizedDescription)")
                     continue
                 }
                 
                 statusText = "Album « \(safeAlbumName) » — Exportés : \(exportedCount)"
                 if await exportSingleAsset(asset: asset, manager: imageManager, folder: albumFolder) != nil {
                     exportedCount += 1
-                    completedIDs.insert(taskKey)
-                    if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
                     if exportedCount % 25 == 0, let freeBytes = availableDiskSpace(for: rootURL) {
                         updateFreeSpaceLabel(bytes: freeBytes)
                     }
@@ -574,10 +559,8 @@ struct ContentView: View {
         // 2. Exportation des photos hors albums
         if includeUnassigned && !Task.isCancelled && !stoppedForDiskFull {
             for k in 0..<allAssets.count {
-                if Task.isCancelled {
-                    saveCompletedIdentifiers(completedIDs, to: rootURL)
-                    break
-                }
+                if Task.isCancelled { break }
+                
                 // Contrôle de sécurité toutes les 10 photos traitées
                 if processed % 10 == 0,
                    let freeBytes = availableDiskSpace(for: rootURL),
@@ -601,28 +584,18 @@ struct ContentView: View {
                 syncedFolders.insert(targetFolder.standardizedFileURL)
                 
                 let fileKey: String
-
                 do {
                     fileKey = try makeFileKey(for: asset, in: targetFolder)
                     validFileKeys.insert(fileKey)
                 } catch {
                     errorCount += 1
-                    errorLogs.append(
-                        "[Hors album] Registre des noms : \(error.localizedDescription)"
-                    )
-                    continue
-                }
-                
-                let taskKey = "unassigned_\(asset.localIdentifier)"
-                if resumeFromLastInterruption && completedIDs.contains(taskKey) {
+                    errorLogs.append("[Hors album] Registre des noms : \(error.localizedDescription)")
                     continue
                 }
                 
                 statusText = "Hors albums (\(yearFolderName)) — Exportés : \(exportedCount)"
                 if await exportSingleAsset(asset: asset, manager: imageManager, folder: targetFolder) != nil {
                     exportedCount += 1
-                    completedIDs.insert(taskKey)
-                    if exportedCount % 10 == 0 { saveCompletedIdentifiers(completedIDs, to: rootURL) }
                     if exportedCount % 25 == 0, let freeBytes = availableDiskSpace(for: rootURL) {
                         updateFreeSpaceLabel(bytes: freeBytes)
                     }
@@ -635,15 +608,13 @@ struct ContentView: View {
             }
         }
         
-        saveCompletedIdentifiers(completedIDs, to: rootURL)
-
         do {
             try FileNameRegistry.shared.save()
         } catch {
             errorCount += 1
             errorLogs.append("Erreur de sauvegarde du registre : \(error.localizedDescription)")
         }
-
+        
         if !errorLogs.isEmpty {
             let logURL = rootURL.appendingPathComponent("erreurs_export.txt")
             try? errorLogs.joined(separator: "\n").write(to: logURL, atomically: true, encoding: .utf8)
@@ -677,6 +648,7 @@ struct ContentView: View {
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         updateFreeSpaceLabel(for: rootURL)
     }
+
     
     // MARK: - Helpers de nommage et d'écriture
 
@@ -736,6 +708,21 @@ struct ContentView: View {
         if selectedFormat == .original {
             return try await exportOriginalImageResources(asset: asset, folder: folder, baseName: baseName)
         }
+        
+        // Raccourci ultra-rapide : si la photo n'est pas retouchée et qu'elle est déjà au format cible (ex: JPEG -> JPEG),
+        // on copie directement le fichier par flux sans passer par PHImageManager.
+        if !asset.hasAdjustments,
+           let targetType = selectedFormat.utType,
+           let targetExt = selectedFormat.fileExtension {
+            let resources = PHAssetResource.assetResources(for: asset)
+            if let primaryResource = resources.first(where: { $0.type == .photo || $0.type == .alternatePhoto }),
+               primaryResource.uniformTypeIdentifier == targetType.identifier {
+                let fileURL = uniqueURL(in: folder, baseName: baseName, ext: targetExt)
+                try await writePhotoResource(primaryResource, to: fileURL)
+                return [fileURL]
+            }
+        }
+        
         let options = PHImageRequestOptions()
         options.version = .current
         options.deliveryMode = .highQualityFormat
@@ -743,6 +730,7 @@ struct ContentView: View {
         let currentFormat = selectedFormat
         let currentQuality = CGFloat(compressionQuality)
         let useTIFFCompression = compressTIFF
+        
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[URL], Error>) in
             manager.requestImageDataAndOrientation(for: asset, options: options) { data, _, _, info in
                 if let error = info?[PHImageErrorKey] as? Error {
@@ -773,7 +761,7 @@ struct ContentView: View {
             }
         }
     }
-    
+
     private func exportOriginalImageResources(asset: PHAsset, folder: URL, baseName: String) async throws -> [URL] {
         let resources = PHAssetResource.assetResources(for: asset)
         let originalResources = resources.filter { $0.type == .photo || $0.type == .alternatePhoto }
@@ -957,22 +945,6 @@ struct ContentView: View {
         loaded.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         await MainActor.run {
             self.availableAlbums = loaded
-        }
-    }
-    private func loadCompletedIdentifiers(from rootURL: URL) -> Set<String> {
-        let progressFile = rootURL.appendingPathComponent(".export_progress.json")
-        guard resumeFromLastInterruption,
-              let data = try? Data(contentsOf: progressFile),
-              let savedArray = try? JSONDecoder().decode([String].self, from: data) else {
-            return []
-        }
-        return Set(savedArray)
-    }
-    
-    private func saveCompletedIdentifiers(_ identifiers: Set<String>, to rootURL: URL) {
-        let progressFile = rootURL.appendingPathComponent(".export_progress.json")
-        if let data = try? JSONEncoder().encode(Array(identifiers)) {
-            try? data.write(to: progressFile, options: .atomic)
         }
     }
     

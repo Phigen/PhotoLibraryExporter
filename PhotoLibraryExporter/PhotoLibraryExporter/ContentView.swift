@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 import ImageIO
 import CryptoKit
 import UserNotifications
+import CoreLocation
 
 // MARK: - Modèles
 enum ImageExportFormat: String, CaseIterable, Identifiable {
@@ -691,6 +692,7 @@ struct ContentView: View {
             var createdURLs: [URL] = []
             if asset.mediaType == .image {
                 createdURLs = try await exportEditedImage(asset: asset, manager: manager, folder: folder, baseName: baseName)
+                injectLocationIfMissing(of: asset, into: createdURLs)
             } else if asset.mediaType == .video {
                 createdURLs = try await exportEditedVideo(asset: asset, manager: manager, folder: folder, baseName: baseName)
             } else {
@@ -806,6 +808,7 @@ struct ContentView: View {
             }
         }
     }
+    
     private func exportEditedVideo(asset: PHAsset, manager: PHImageManager, folder: URL, baseName: String) async throws -> [URL] {
         if selectedFormat == .original {
             return try await exportOriginalVideoResources(asset: asset, folder: folder, baseName: baseName)
@@ -907,6 +910,7 @@ struct ContentView: View {
         }
         return mutableData as Data
     }
+    
     private func uniqueURL(in folder: URL, baseName: String, ext: String) -> URL {
         var candidate = folder.appendingPathComponent("\(baseName).\(ext)")
         var counter = 1
@@ -916,6 +920,7 @@ struct ContentView: View {
         }
         return candidate
     }
+    
     private func applyCreationDate(of asset: PHAsset, to urls: [URL]) {
         guard let creationDate = asset.creationDate else { return }
         let attributes: [FileAttributeKey: Any] = [
@@ -926,6 +931,69 @@ struct ContentView: View {
             try? FileManager.default.setAttributes(attributes, ofItemAtPath: url.path)
         }
     }
+    
+    private func makeGPSDictionary(from location: CLLocation) -> [CFString: Any] {
+        let lat = location.coordinate.latitude
+        let lon = location.coordinate.longitude
+        
+        var gpsDict: [CFString: Any] = [
+            kCGImagePropertyGPSLatitude: abs(lat),
+            kCGImagePropertyGPSLatitudeRef: lat >= 0 ? "N" : "S",
+            kCGImagePropertyGPSLongitude: abs(lon),
+            kCGImagePropertyGPSLongitudeRef: lon >= 0 ? "E" : "W"
+        ]
+        
+        if location.verticalAccuracy >= 0 {
+            let alt = location.altitude
+            gpsDict[kCGImagePropertyGPSAltitude] = abs(alt)
+            gpsDict[kCGImagePropertyGPSAltitudeRef] = alt >= 0 ? 0 : 1
+        }
+        return gpsDict
+    }
+    
+    private func injectLocationIfMissing(of asset: PHAsset, into urls: [URL]) {
+        guard let location = asset.location else { return }
+        
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            // On ne modifie pas les vidéos ni les fichiers RAW/DNG
+            guard ["jpg", "jpeg", "heic", "tiff", "tif", "png"].contains(ext) else { continue }
+            
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let uti = CGImageSourceGetType(source) else { continue }
+            
+            let existingProps = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
+            // Si le fichier possède déjà des coordonnées GPS EXIF, on ne touche à rien
+            if let existingGPS = existingProps[kCGImagePropertyGPSDictionary] as? [CFString: Any],
+               existingGPS[kCGImagePropertyGPSLatitude] != nil {
+                continue
+            }
+            
+            var updatedProps = existingProps
+            updatedProps[kCGImagePropertyGPSDictionary] = makeGPSDictionary(from: location)
+            
+            // Création dans le dossier temporaire local du Mac (rapide et compatible ExFAT/SMB)
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID().uuidString).\(ext)")
+            
+            guard let destination = CGImageDestinationCreateWithURL(tempURL as CFURL, uti, 1, nil) else { continue }
+            
+            // Copie les données image sans recompression en appliquant les métadonnées EXIF/GPS
+            CGImageDestinationAddImageFromSource(destination, source, 0, updatedProps as CFDictionary)
+            
+            if CGImageDestinationFinalize(destination), FileManager.default.fileExists(atPath: tempURL.path) {
+                do {
+                    try FileManager.default.removeItem(at: url)
+                    try FileManager.default.moveItem(at: tempURL, to: url)
+                } catch {
+                    try? FileManager.default.removeItem(at: tempURL)
+                }
+            } else {
+                try? FileManager.default.removeItem(at: tempURL)
+            }
+        }
+    }
+    
     private func loadAlbums() async {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else { return }

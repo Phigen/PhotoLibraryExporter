@@ -25,6 +25,15 @@ L'intégralité du code Swift et SwiftUI a été générée, ajustée et mise au
 * **Sécurité disque, anti-veille et reprise** : Empêche la mise en veille du Mac pendant le transfert, vérifie l'espace libre avant et pendant l'exportation (arrêt automatique sous 500 Mo), ignore les fichiers déjà exportés et permet la mise en pause/reprise.
 * **Notifications macOS et journal d'erreurs** : Affiche une bannière système à la fin de l'exportation avec un bouton pour ouvrir directement le dossier dans le Finder, et génère un fichier `erreurs_export.txt` en cas d'élément inaccessible.
 
+---
+
+## Nouveautés de la version 2.5.0
+
+### ✨ Améliorations principales
+* **Copie directe sans perte pour les formats déjà compatibles :** Lorsque vous exportez en **JPEG**, **HEIC** ou **PNG** et que la photo d'origine (non retouchée) est déjà dans ce format, l'application copie désormais directement les données brutes sans les réencoder. Cela évite toute perte de qualité et tout gonflement inutile du poids des fichiers, tout en appliquant le renommage chronologique.
+* **Mise à jour automatique lors d'un changement de date :** Si vous modifiez a posteriori la date d'une photo (par exemple un scan) dans Apple Photos, le registre permanent détecte le changement lors de l'exportation suivante, attribue un nouveau nom chronologique et nettoie l'ancien fichier si la *Synchronisation miroir* est activée.
+* **Interface simplifiée et dossiers propres :** Suppression de l'option redondante *« Reprendre après une interruption »* et du fichier caché `.export_progress.json`. L'option **« Ignorer les fichiers déjà exportés »** gère désormais à elle seule la reprise après une mise en pause ou une interruption, en vérifiant directement les fichiers présents sur le disque.
+
 ## Nouveautés de la version 2.4.0
 
 ### ✨ Nouvelles fonctionnalités
@@ -44,6 +53,8 @@ L'intégralité du code Swift et SwiftUI a été générée, ajustée et mise au
 * **Synchronisation miroir ciblée et fluide :** Le nettoyage des fichiers obsolètes s'exécute désormais en arrière-plan (sans bloquer l'interface) et se limite strictement aux dossiers des albums sélectionnés.
 * **Compatibilité vidéo étendue :** Bascule automatique vers la copie du fichier brut d'origine lorsqu'une vidéo ancienne (comme certains fichiers `.AVI`) ne peut pas être réencodée par macOS.
 * **Détection intelligente des doublons :** Si l'option d'inclusion des versions retouchées est activée lors d'une seconde passe, l'application complète automatiquement les fichiers manquants sans réexporter toute la photothèque.
+
+---
 
 ## Prérequis
 
@@ -73,6 +84,8 @@ L'intégralité du code Swift et SwiftUI a été générée, ajustée et mise au
 3. Choisissez le **format d'exportation** et vos options de sauvegarde.
 4. Sélectionnez votre **dossier de destination** (disque externe ou dossier local).
 5. Cliquez sur **Lancer l'exportation** et attendez la notification de fin.
+
+---
 
 ## Licence
 

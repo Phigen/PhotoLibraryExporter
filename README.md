@@ -29,10 +29,11 @@ L'intégralité du code Swift et SwiftUI a été générée, ajustée et mise au
 
 ## Nouveautés de la version 2.5.0
 
-### ✨ Améliorations principales
-* **Copie directe sans perte pour les formats déjà compatibles :** Lorsque vous exportez en **JPEG**, **HEIC** ou **PNG** et que la photo d'origine (non retouchée) est déjà dans ce format, l'application copie désormais directement les données brutes sans les réencoder. Cela évite toute perte de qualité et tout gonflement inutile du poids des fichiers, tout en appliquant le renommage chronologique.
-* **Mise à jour automatique lors d'un changement de date :** Si vous modifiez a posteriori la date d'une photo (par exemple un scan) dans Apple Photos, le registre permanent détecte le changement lors de l'exportation suivante, attribue un nouveau nom chronologique et nettoie l'ancien fichier si la *Synchronisation miroir* est activée.
-* **Interface simplifiée et dossiers propres :** Suppression de l'option redondante *« Reprendre après une interruption »* et du fichier caché `.export_progress.json`. L'option **« Ignorer les fichiers déjà exportés »** gère désormais à elle seule la reprise après une mise en pause ou une interruption, en vérifiant directement les fichiers présents sur le disque.
+### ✨ Nouvelles fonctionnalités et améliorations
+* **Conservation des lieux ajoutés manuellement dans Apple Photos :** Si vous avez renseigné ou modifié la localisation d'une photo (par exemple un ancien scan) directement dans Apple Photos, les coordonnées GPS (`Latitude`, `Longitude`, `Altitude`) sont désormais automatiquement injectées dans les métadonnées EXIF du fichier exporté (compatible disques externes ExFAT et partages réseau SMB).
+* **Copie directe ultra-rapide et sans perte :** Lorsque vous exportez en **JPEG**, **HEIC** ou **PNG** et que la photo d'origine (non retouchée) est déjà dans ce format, l'application copie directement le fichier par flux (`PHAssetResourceManager`) à la vitesse du disque, sans décodage ni recompression.
+* **Mise à jour automatique lors d'un changement de date :** Si vous modifiez a posteriori la date d'une photo dans Apple Photos, le registre permanent détecte le changement lors de l'exportation suivante, attribue un nouveau nom chronologique et nettoie l'ancien fichier si la *Synchronisation miroir* est activée.
+* **Interface simplifiée et dossiers propres :** Suppression de l'option redondante *« Reprendre après une interruption »* et du fichier caché `.export_progress.json`. L'option **« Ignorer les fichiers déjà exportés »** gère désormais à elle seule la reprise après une mise en pause ou une interruption.
 
 ## Nouveautés de la version 2.4.0
 

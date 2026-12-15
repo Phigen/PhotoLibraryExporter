@@ -64,7 +64,7 @@ Lors de la première utilisation, macOS vous demandera d'accorder deux autorisat
 
 ## 📄 Licence
 
-Projet développé en Swift et SwiftUI avec l'assistance de l'IA (Gemini), partagé librement pour la communauté macOS.
+Ce projet est distribué gratuitement sous licence MIT. Vous êtes libre de l'utiliser, le modifier et le partager librement pour la communauté macOS.
 
 ---
 

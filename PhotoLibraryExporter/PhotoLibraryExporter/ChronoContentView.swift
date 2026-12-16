@@ -187,11 +187,18 @@ struct ChronoContentView: View {
                     .padding(.top, 18)
                     
                     if items.isEmpty {
-                        ContentUnavailableView(
-                            "Aucune sélection chargée",
-                            systemImage: "photo.on.rectangle.angled",
-                            description: Text("Ouvrez Apple Photos, sélectionnez vos images puis cliquez sur « Actualiser la sélection » en bas.")
-                        )
+                        ContentUnavailableView {
+                            Label("Aucune sélection chargée", systemImage: "photo.on.rectangle.angled")
+                        } description: {
+                            Text("Ouvrez Apple Photos, sélectionnez vos images puis cliquez sur « Actualiser la sélection ».")
+                        } actions: {
+                            Button {
+                                openApplePhotos()
+                            } label: {
+                                Label("Ouvrir Apple Photos", systemImage: "arrow.up.forward.app")
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         Table(items) {
@@ -251,6 +258,11 @@ struct ChronoContentView: View {
                     .lineLimit(1)
                 
                 Spacer()
+                Button {
+                    openApplePhotos()
+                } label: {
+                    Label("Ouvrir Photos", systemImage: "photo.on.rectangle")
+                }
                 Button("Actualiser la sélection") {
                     fetchSelection()
                 }
@@ -281,6 +293,21 @@ struct ChronoContentView: View {
             let datePart = titleDateFormatter.string(from: calculatedDate)
             let indexPart = String(format: "%0\(padDigits)d", index + 1)
             items[index].newTitle = "\(datePart)_\(indexPart)"
+        }
+    }
+    
+    private func openApplePhotos() {
+        if let photosURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Photos") {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: photosURL, configuration: configuration) { _, error in
+                if let error {
+                    DispatchQueue.main.async {
+                        self.isError = true
+                        self.statusMessage = "Impossible d'ouvrir Apple Photos : \(error.localizedDescription)"
+                    }
+                }
+            }
         }
     }
     

@@ -19,7 +19,7 @@ Ajoutez facilement vos nouveaux médias (scans, exports d'appareils photo) dans 
 * **Conversion à l'import :** Conservez le format d'origine ou convertissez vers **JPEG** (qualité ajustable), **TIFF** ou **PNG** tout en préservant les métadonnées EXIF/GPS d'origine.
 * **Nommage chronologique & nettoyage :** Renomme automatiquement les fichiers importés au format `AAAA-MM-JJ_HHhMMmSS_01` selon leur date de prise de vue, avec option de mise à la Corbeille des originaux une fois l'importation confirmée.
 
-### 2. Onglet « Dates & Titres » *(ex-ChronoPhotos)*
+### 2. Onglet « Dates & Titres »
 
 <img width="2220" height="1480" alt="Capture d’écran 2026-12-16 à 14 26 51" src="https://github.com/user-attachments/assets/7e44a7ea-09ab-4e6a-b271-a221f3bf753d" />
 
@@ -30,7 +30,7 @@ Idéal pour remettre en ordre des photos numérisées (diapositives, négatifs) 
 * **Renommage standardisé :** Génère automatiquement des titres chronologiques triables au format `AAAA-MM-JJ_HHhMMmSS_01`.
 * **Aperçu en direct :** Vérifiez toutes les modifications (date actuelle, nouvelle date, nouveau titre) dans un tableau avant d'appliquer les changements dans Apple Photos.
 
-### 3. Onglet « Exportation » *(ex-PhotoLibraryExporter)*
+### 3. Onglet « Exportation »
 
 <img width="2220" height="1480" alt="Capture d’écran 2026-12-16 à 14 27 00" src="https://github.com/user-attachments/assets/1829407c-7dac-4f9d-bc84-11eedce812be" />
 

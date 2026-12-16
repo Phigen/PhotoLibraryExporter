@@ -76,9 +76,9 @@ Lors de la première utilisation, macOS vous demandera d'accorder deux autorisat
 ### Option 1 : Télécharger l'application prête à l'emploi (Recommandé)
 
 1. Rendez-vous dans la section **[Releases](../../releases)** de ce dépôt.
-2. Téléchargez la dernière archive **`ChronoPhotos.zip`** (ou `ChronoPhotos.dmg`).
-3. Décompressez l'archive et glissez **`ChronoPhotos.app`** dans votre dossier **Applications**.
-4. *(Note Gatekeeper)* Si l'application n'est pas signée avec un certificat Apple Developer, faites un **clic droit > Ouvrir** sur `ChronoPhotos.app` lors du tout premier lancement (ou autorisez-la dans **Réglages Système > Confidentialité et sécurité**).
+2. Téléchargez la dernière archive **`PhotoSuite.zip`**.
+3. Décompressez l'archive et glissez **`PhotoSuite.app`** dans votre dossier **Applications**.
+4. *(Note Gatekeeper)* Si l'application n'est pas signée avec un certificat Apple Developer, faites un **clic droit > Ouvrir** sur `PhotoSuite.app` lors du tout premier lancement (ou autorisez-la dans **Réglages Système > Confidentialité et sécurité**).
 
 ### Option 2 : Compiler depuis les sources (Xcode)
 

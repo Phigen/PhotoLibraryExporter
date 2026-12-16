@@ -56,7 +56,7 @@ Auditez et nettoyez votre photothèque en toute sécurité :
 
 ## 🖥️ Prérequis
 
-* **macOS 14.0 (Sonoma)** ou ultérieur.
+* **macOS 14.0 (Sonoma)** ou ultérieur (testé uniquement sur **Tahoe**).
 * **Apple Photos** installé sur le Mac.
 
 ---

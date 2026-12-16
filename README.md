@@ -34,7 +34,7 @@ Idéal pour remettre en ordre des photos numérisées (diapositives, négatifs) 
 
 <img width="2220" height="1480" alt="Capture d’écran 2026-12-16 à 14 27 00" src="https://github.com/user-attachments/assets/1829407c-7dac-4f9d-bc84-11eedce812be" />
 
-Sauvegardez vos souvenirs hors d'iCloud et d'Apple Photos dans une arborescence de dossiers claire :
+Sauvegardez vos souvenirs hors d'Apple Photos dans une arborescence de dossiers claire :
 * **Sélection flexible :** Choisissez précisément les albums à exporter (avec filtre de recherche) et incluez si besoin les photos hors albums ou uniquement les éléments retouchés.
 * **Formats multiples :** Exportez au format d'origine, ou convertissez à la volée en **JPEG**, **HEIC**, **TIFF** (avec compression sans perte optionnelle) ou **PNG**.
 * **Sauvegarde incrémentale & Synchronisation miroir :** Ignorez les fichiers déjà exportés grâce au registre intelligent (`export_names.json`), mettez à jour les fichiers dont la date a été modifiée et supprimez optionnellement les fichiers retirés de vos albums.

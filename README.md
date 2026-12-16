@@ -1,5 +1,7 @@
 # PhotoSuite
 
+<img width="958" height="968" alt="Capture d’écran 2026-12-16 à 18 02 41" src="https://github.com/user-attachments/assets/35e64d3a-26b6-4708-acba-5f184834aa66" />
+
 **PhotoSuite** est une application native macOS (Swift / SwiftUI) dédiée au cycle complet de gestion de votre photothèque **Apple Photos** : importation, organisation chronologique, sauvegarde externe et audit de santé.
 
 Née de la fusion de **ChronoPhotos** et **PhotoLibraryExporter**, elle réunit dans une interface unique quatre outils complémentaires et totalement indépendants.

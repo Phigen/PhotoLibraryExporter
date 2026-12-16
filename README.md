@@ -73,7 +73,7 @@ Lors de la première utilisation, macOS vous demandera d'accorder deux autorisat
 
 ## 🚀 Installation
 
-### Option 1 : Télécharger l'application prête à l'emploi (Recommandé)
+### Option 1 : Télécharger l'application prête à l'emploi
 
 1. Rendez-vous dans la section **[Releases](../../releases)** de ce dépôt.
 2. Téléchargez la dernière archive **`PhotoSuite.zip`**.
@@ -82,13 +82,8 @@ Lors de la première utilisation, macOS vous demandera d'accorder deux autorisat
 
 ### Option 2 : Compiler depuis les sources (Xcode)
 
-1. **Cloner le dépôt**
-
-
-2. **Ouvrir dans Xcode**
-
-1. Clonez le dépôt.
-2. Ouvrez `PhotoLibraryExporter.xcodeproj` dans **Xcode** (version 15 ou supérieure).
+1. Cloner le dépôt.
+2. Ouvrez **`PhotoLibraryExporter.xcodeproj`** dans **Xcode** (version 15 ou supérieure).
 3. Vérifiez que votre équipe de développement (*Signing & Capabilities*) est sélectionnée.
 4. Compilez et lancez avec **Cmd + R** (ou archivez via *Product → Archive* pour générer `PhotoSuite.app`).
 

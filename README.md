@@ -109,4 +109,4 @@ Ce projet est distribué gratuitement sous licence MIT. Vous êtes libre de l'ut
 
 Application conçue et développée avec l'assistance de **Gemini** (Google).
 
-![Visiteurs](https://komarev.com/ghpvc/?username=phigen&label=VISITEURS :)
+![Visiteurs](https://komarev.com/ghpvc/?username=phigen&label=VISITEURS+:)

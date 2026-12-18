@@ -1,6 +1,6 @@
 # PhotoSuite
 
-![Visiteurs](https://laobi.icu)
+![Visiteurs](https://komarev.com)
 
 <img width="958" height="968" alt="Capture d’écran 2026-12-16 à 18 02 41" src="https://github.com/user-attachments/assets/35e64d3a-26b6-4708-acba-5f184834aa66" />
 

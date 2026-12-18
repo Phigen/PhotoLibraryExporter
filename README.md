@@ -1,7 +1,5 @@
 # PhotoSuite
 
-![Visiteurs](https://komarev.com)
-
 <img width="958" height="968" alt="Capture d’écran 2026-12-16 à 18 02 41" src="https://github.com/user-attachments/assets/35e64d3a-26b6-4708-acba-5f184834aa66" />
 
 **PhotoSuite** est une application native macOS (Swift / SwiftUI) dédiée au cycle complet de gestion de votre photothèque **Apple Photos** : importation, organisation chronologique, sauvegarde externe et audit de santé.
@@ -110,3 +108,5 @@ Ce projet est distribué gratuitement sous licence MIT. Vous êtes libre de l'ut
 ## 🤝 Crédits
 
 Application conçue et développée avec l'assistance de **Gemini** (Google).
+
+![Visiteurs](https://komarev.com/ghpvc/?username=phigen)

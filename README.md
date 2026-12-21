@@ -1,5 +1,7 @@
 # PhotoSuite
 
+<img width="958" height="968" alt="Capture d’écran 2026-12-16 à 18 02 41" src="https://github.com/user-attachments/assets/35e64d3a-26b6-4708-acba-5f184834aa66" />
+
 **PhotoSuite** est une application native macOS (Swift / SwiftUI) dédiée au cycle complet de gestion de votre photothèque **Apple Photos** : importation, organisation chronologique, sauvegarde externe et audit de santé.
 
 Née de la fusion de **ChronoPhotos** et **PhotoLibraryExporter**, elle réunit dans une interface unique quatre outils complémentaires et totalement indépendants.
@@ -19,7 +21,7 @@ Ajoutez facilement vos nouveaux médias (scans, exports d'appareils photo) dans 
 * **Conversion à l'import :** Conservez le format d'origine ou convertissez vers **JPEG** (qualité ajustable), **TIFF** ou **PNG** tout en préservant les métadonnées EXIF/GPS d'origine.
 * **Nommage chronologique & nettoyage :** Renomme automatiquement les fichiers importés au format `AAAA-MM-JJ_HHhMMmSS_01` selon leur date de prise de vue, avec option de mise à la Corbeille des originaux une fois l'importation confirmée.
 
-### 2. Onglet « Dates & Titres » *(ex-ChronoPhotos)*
+### 2. Onglet « Dates & Titres »
 
 <img width="2220" height="1480" alt="Capture d’écran 2026-12-16 à 14 26 51" src="https://github.com/user-attachments/assets/7e44a7ea-09ab-4e6a-b271-a221f3bf753d" />
 
@@ -30,11 +32,11 @@ Idéal pour remettre en ordre des photos numérisées (diapositives, négatifs) 
 * **Renommage standardisé :** Génère automatiquement des titres chronologiques triables au format `AAAA-MM-JJ_HHhMMmSS_01`.
 * **Aperçu en direct :** Vérifiez toutes les modifications (date actuelle, nouvelle date, nouveau titre) dans un tableau avant d'appliquer les changements dans Apple Photos.
 
-### 3. Onglet « Exportation » *(ex-PhotoLibraryExporter)*
+### 3. Onglet « Exportation »
 
 <img width="2220" height="1480" alt="Capture d’écran 2026-12-16 à 14 27 00" src="https://github.com/user-attachments/assets/1829407c-7dac-4f9d-bc84-11eedce812be" />
 
-Sauvegardez vos souvenirs hors d'iCloud et d'Apple Photos dans une arborescence de dossiers claire :
+Sauvegardez vos souvenirs hors d'Apple Photos dans une arborescence de dossiers claire :
 * **Sélection flexible :** Choisissez précisément les albums à exporter (avec filtre de recherche) et incluez si besoin les photos hors albums ou uniquement les éléments retouchés.
 * **Formats multiples :** Exportez au format d'origine, ou convertissez à la volée en **JPEG**, **HEIC**, **TIFF** (avec compression sans perte optionnelle) ou **PNG**.
 * **Sauvegarde incrémentale & Synchronisation miroir :** Ignorez les fichiers déjà exportés grâce au registre intelligent (`export_names.json`), mettez à jour les fichiers dont la date a été modifiée et supprimez optionnellement les fichiers retirés de vos albums.
@@ -54,7 +56,7 @@ Auditez et nettoyez votre photothèque en toute sécurité :
 
 ## 🖥️ Prérequis
 
-* **macOS 14.0 (Sonoma)** ou ultérieur.
+* **macOS 14.0 (Sonoma)** ou ultérieur (testé uniquement sur **Tahoe**).
 * **Apple Photos** installé sur le Mac.
 
 ---
@@ -69,10 +71,19 @@ Lors de la première utilisation, macOS vous demandera d'accorder deux autorisat
 
 ---
 
-## 🚀 Compilation depuis les sources
+## 🚀 Installation
 
-1. Clonez le dépôt.
-2. Ouvrez `PhotoLibraryExporter.xcodeproj` dans **Xcode** (version 15 ou supérieure).
+### Option 1 : Télécharger l'application prête à l'emploi
+
+1. Rendez-vous dans la section **[Releases](../../releases)** de ce dépôt.
+2. Téléchargez la dernière archive **`PhotoSuite.zip`**.
+3. Décompressez l'archive et glissez **`PhotoSuite.app`** dans votre dossier **Applications**.
+4. *(Note Gatekeeper)* Si l'application n'est pas signée avec un certificat Apple Developer, faites un **clic droit > Ouvrir** sur `PhotoSuite.app` lors du tout premier lancement (ou autorisez-la dans **Réglages Système > Confidentialité et sécurité**).
+
+### Option 2 : Compiler depuis les sources (Xcode)
+
+1. Cloner le dépôt.
+2. Ouvrez **`PhotoLibraryExporter.xcodeproj`** dans **Xcode** (version 15 ou supérieure).
 3. Vérifiez que votre équipe de développement (*Signing & Capabilities*) est sélectionnée.
 4. Compilez et lancez avec **Cmd + R** (ou archivez via *Product → Archive* pour générer `PhotoSuite.app`).
 
@@ -97,3 +108,5 @@ Ce projet est distribué gratuitement sous licence MIT. Vous êtes libre de l'ut
 ## 🤝 Crédits
 
 Application conçue et développée avec l'assistance de **Gemini** (Google).
+
+![Visiteurs](https://komarev.com/ghpvc/?username=phigen&label=VISITEURS+:)

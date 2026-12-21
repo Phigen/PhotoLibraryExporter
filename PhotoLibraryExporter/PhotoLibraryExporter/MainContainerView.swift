@@ -19,29 +19,30 @@ enum AppTab: String, CaseIterable, Identifiable {
 }
 
 struct MainContainerView: View {
-    @State private var selectedTab: AppTab = .importer
+    @AppStorage("hasSeenWelcomeV3") private var hasSeenWelcomeV3: Bool = false
+    @EnvironmentObject var commandState: AppCommandState
     
     var body: some View {
         ZStack {
             ImportContentView()
-                .opacity(selectedTab == .importer ? 1 : 0)
-                .allowsHitTesting(selectedTab == .importer)
-                .accessibilityHidden(selectedTab != .importer)
+                .opacity(commandState.selectedTab == .importer ? 1 : 0)
+                .allowsHitTesting(commandState.selectedTab == .importer)
+                .accessibilityHidden(commandState.selectedTab != .importer)
             
             ChronoContentView()
-                .opacity(selectedTab == .chrono ? 1 : 0)
-                .allowsHitTesting(selectedTab == .chrono)
-                .accessibilityHidden(selectedTab != .chrono)
+                .opacity(commandState.selectedTab == .chrono ? 1 : 0)
+                .allowsHitTesting(commandState.selectedTab == .chrono)
+                .accessibilityHidden(commandState.selectedTab != .chrono)
 
             ContentView()
-                .opacity(selectedTab == .exporter ? 1 : 0)
-                .allowsHitTesting(selectedTab == .exporter)
-                .accessibilityHidden(selectedTab != .exporter)
+                .opacity(commandState.selectedTab == .exporter ? 1 : 0)
+                .allowsHitTesting(commandState.selectedTab == .exporter)
+                .accessibilityHidden(commandState.selectedTab != .exporter)
             
             DiagnosticContentView()
-                .opacity(selectedTab == .diagnostic ? 1 : 0)
-                .allowsHitTesting(selectedTab == .diagnostic)
-                .accessibilityHidden(selectedTab != .diagnostic)
+                .opacity(commandState.selectedTab == .diagnostic ? 1 : 0)
+                .allowsHitTesting(commandState.selectedTab == .diagnostic)
+                .accessibilityHidden(commandState.selectedTab != .diagnostic)
         }
         .frame(minWidth: 1060, minHeight: 650)
         .toolbar {
@@ -50,17 +51,17 @@ struct MainContainerView: View {
                     ForEach(AppTab.allCases) { tab in
                         Button {
                             withAnimation(.snappy(duration: 0.2)) {
-                                selectedTab = tab
+                                commandState.selectedTab = tab
                             }
                         } label: {
                             Label(tab.rawValue, systemImage: tab.icon)
                                 .labelStyle(.titleAndIcon)
-                                .font(.subheadline.weight(selectedTab == tab ? .semibold : .regular))
-                                .foregroundStyle(selectedTab == tab ? .primary : .secondary)
+                                .font(.subheadline.weight(commandState.selectedTab == tab ? .semibold : .regular))
+                                .foregroundStyle(commandState.selectedTab == tab ? .primary : .secondary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 5)
                                 .background(
-                                    selectedTab == tab ? Color.accentColor.opacity(0.22) : Color.clear,
+                                    commandState.selectedTab == tab ? Color.accentColor.opacity(0.22) : Color.clear,
                                     in: Capsule()
                                 )
                         }
@@ -70,6 +71,25 @@ struct MainContainerView: View {
                 .padding(3)
                 .background(.quaternary.opacity(0.5), in: Capsule())
             }
+            
+            // Bouton discret à droite pour rouvrir l'écran de bienvenue / vérifier les accès
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    commandState.showWelcomeSheet = true
+                } label: {
+                    Image(systemName: "checkmark.shield")
+                        .help("Vérifier les permissions Photos et Automatisation")
+                }
+            }
+        }
+        .task {
+            if !hasSeenWelcomeV3 {
+                try? await Task.sleep(for: .milliseconds(400))
+                commandState.showWelcomeSheet = true
+            }
+        }
+        .sheet(isPresented: $commandState.showWelcomeSheet) {
+            WelcomeView()
         }
     }
 }

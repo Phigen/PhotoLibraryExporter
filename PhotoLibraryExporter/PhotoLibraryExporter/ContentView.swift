@@ -428,7 +428,7 @@ struct ContentView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Text("\(Int(round(compressionQuality * 100))) %")
+                            Text(compressionQuality, format: .percent.precision(.fractionLength(0)))
                                 .font(.caption.monospacedDigit().bold())
                                 .foregroundStyle(.tint)
                         }

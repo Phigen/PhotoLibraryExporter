@@ -179,7 +179,7 @@ struct ImportContentView: View {
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                             Spacer()
-                                            Text("\(Int(jpegQuality * 100)) %")
+                                            Text(jpegQuality, format: .percent.precision(.fractionLength(0)))
                                                 .font(.caption.monospacedDigit())
                                         }
                                         Slider(value: $jpegQuality, in: 0.6...1.0, step: 0.05)

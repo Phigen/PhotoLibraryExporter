@@ -1,0 +1,434 @@
+{
+  "sourceLanguage" : "fr",
+  "strings" : {
+    "" : {
+
+    },
+    "—" : {
+
+    },
+    "(AAAA-MM-JJ_HHhMMmSS_##)" : {
+
+    },
+    "(AAAA-MM-JJ_HHhMMmSS_01)" : {
+
+    },
+    "#" : {
+
+    },
+    "%@ (%lld)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$lld)"
+          }
+        }
+      }
+    },
+    "%lld" : {
+
+    },
+    "%lld / %lld" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "%lld album(s) sélectionné(s)" : {
+
+    },
+    "%lld erreurs" : {
+
+    },
+    "%lld exportés" : {
+
+    },
+    "•" : {
+
+    },
+    "• %@" : {
+
+    },
+    "• Minimum 2 Go requis" : {
+
+    },
+    "+ Nouvel album..." : {
+
+    },
+    "~%@" : {
+
+    },
+    "0" : {
+
+    },
+    "0 élément" : {
+
+    },
+    "1. Source" : {
+
+    },
+    "À propos" : {
+
+    },
+    "À propos de ce projet" : {
+
+    },
+    "À propos de PhotoSuite" : {
+
+    },
+    "Actions" : {
+
+    },
+    "Actualiser" : {
+
+    },
+    "Actualiser la sélection" : {
+
+    },
+    "Ajouter..." : {
+
+    },
+    "Album cible :" : {
+
+    },
+    "Albums à exporter (%lld / %lld)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Albums à exporter (%1$lld / %2$lld)"
+          }
+        }
+      }
+    },
+    "Albums sélectionnés" : {
+
+    },
+    "Analyse en cours..." : {
+
+    },
+    "Analyser la photothèque" : {
+
+    },
+    "Année :" : {
+
+    },
+    "Aperçu de la sélection (%lld élément%@)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Aperçu de la sélection (%1$lld élément%2$@)"
+          }
+        }
+      }
+    },
+    "Applique le titre chronologique AAAA-MM-JJ_HHhMMmSS_01 dans Apple Photos" : {
+
+    },
+    "Appliquer à Photos" : {
+
+    },
+    "Aucun" : {
+
+    },
+    "Aucun album trouvé" : {
+
+    },
+    "Aucun album vide" : {
+
+    },
+    "Aucun audit effectué" : {
+
+    },
+    "Aucune sélection chargée" : {
+
+    },
+    "Bienvenue dans PhotoSuite" : {
+
+    },
+    "Calcul de la sélection en cours..." : {
+
+    },
+    "Classées automatiquement dans Hors_Albums/Année" : {
+
+    },
+    "Commencer" : {
+
+    },
+    "Compression sans perte LZW (-40 %)" : {
+
+    },
+    "Continuer quand même" : {
+
+    },
+    "Date actuelle" : {
+
+    },
+    "Date détectée" : {
+
+    },
+    "Dates & Titres" : {
+
+    },
+    "Destination" : {
+
+    },
+    "Diagnostic" : {
+
+    },
+    "Exportateur de photothèque" : {
+
+    },
+    "Exportation" : {
+
+    },
+    "Exporter le rapport CSV" : {
+
+    },
+    "Exporter le rapport d'audit CSV..." : {
+
+    },
+    "Fichier" : {
+
+    },
+    "Fichier source" : {
+
+    },
+    "Fichiers à importer (%lld élément%@)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fichiers à importer (%1$lld élément%2$@)"
+          }
+        }
+      }
+    },
+    "Filtrer les albums..." : {
+
+    },
+    "Format :" : {
+
+    },
+    "Format & Fichiers" : {
+
+    },
+    "Format d'image" : {
+
+    },
+    "Formats acceptés : JPEG, HEIC, TIFF, PNG, RAW, MOV, MP4" : {
+
+    },
+    "Générer un titre chronologique" : {
+
+    },
+    "Glissez-déposez vos fichiers ou dossiers ici" : {
+
+    },
+    "Ignorer les fichiers déjà exportés" : {
+
+    },
+    "Importation" : {
+
+    },
+    "Importer dans Photos" : {
+
+    },
+    "Inclure également la version retouchée" : {
+
+    },
+    "Inclure les photos hors albums" : {
+
+    },
+    "Incrément" : {
+
+    },
+    "Inverser l'ordre" : {
+
+    },
+    "J'ai conçu cette application pour répondre à un besoin personnel précis : gérer proprement ma photothèque Apple Photos hors de l'application, sans perdre mes retouches ni la qualité d'origine." : {
+
+    },
+    "L'intégralité du code Swift et SwiftUI a été générée, ajustée et mise au point pas à pas grâce à l'assistance de l'IA de Google (Gemini). Je partage cet outil en espérant qu'il puisse être tout aussi utile à d'autres utilisateurs Mac." : {
+
+    },
+    "Lancer l'analyse Diagnostic" : {
+
+    },
+    "Lancer l'exportation" : {
+
+    },
+    "Lancez une analyse à gauche pour repérer les albums vides, les photos hors albums et les doublons." : {
+
+    },
+    "Les médias supprimés restent récupérables 30 jours dans « Supprimés récemment » d'Apple Photos." : {
+
+    },
+    "Mettre en pause" : {
+
+    },
+    "Navigation" : {
+
+    },
+    "Nom dans Photos" : {
+
+    },
+    "Nom de l'album..." : {
+
+    },
+    "Nom du nouvel album..." : {
+
+    },
+    "Nommer chronologiquement" : {
+
+    },
+    "Nouveau titre" : {
+
+    },
+    "Nouvelle date" : {
+
+    },
+    "Nouvelle date de départ" : {
+
+    },
+    "Option de renommage" : {
+
+    },
+    "Ordre inversé (actif)" : {
+
+    },
+    "Ouvrez Apple Photos, sélectionnez vos images puis cliquez sur « Actualiser la sélection »." : {
+
+    },
+    "Ouvrir Apple Photos" : {
+
+    },
+    "Ouvrir Photos" : {
+
+    },
+    "Paramètres chronologiques" : {
+
+    },
+    "Paramètres d'exportation" : {
+
+    },
+    "Paramètres d'importation" : {
+
+    },
+    "Parcourir le Finder..." : {
+
+    },
+    "Parcourir..." : {
+
+    },
+    "Photos hors albums" : {
+
+    },
+    "PhotoSuite" : {
+
+    },
+    "Place les fichiers retirés d'Apple Photos dans la Corbeille (si 0 erreur)." : {
+
+    },
+    "Placer les originaux dans la Corbeille" : {
+
+    },
+    "Poids total estimé : ~%@" : {
+
+    },
+    "Prêt" : {
+
+    },
+    "Qualité" : {
+
+    },
+    "Qualité JPEG :" : {
+
+    },
+    "Rechercher un album..." : {
+
+    },
+    "Renommer le titre" : {
+
+    },
+    "Retouchés uniquement" : {
+
+    },
+    "Santé de la photothèque" : {
+
+    },
+    "Sauvegardez vos albums et médias Apple Photos en dossiers indépendants" : {
+
+    },
+    "Sélection des albums" : {
+
+    },
+    "Sélectionner les albums..." : {
+
+    },
+    "Sélectionnez au moins un album ou les photos hors albums." : {
+
+    },
+    "Supprimer les albums vides (%lld)" : {
+
+    },
+    "Supprimer les doublons sélectionnés (%lld)" : {
+
+    },
+    "Synchronisation miroir" : {
+
+    },
+    "Taille" : {
+
+    },
+    "Terminé" : {
+
+    },
+    "Tous vos albums contiennent au moins un élément." : {
+
+    },
+    "Tout" : {
+
+    },
+    "Tout cocher" : {
+
+    },
+    "Tout décocher" : {
+
+    },
+    "Uniquement après import réussi" : {
+
+    },
+    "Uniquement les éléments retouchés" : {
+
+    },
+    "Vérifier les permissions Photos et Automatisation" : {
+
+    },
+    "Vérifier les permissions..." : {
+
+    },
+    "Vérifiez l'accès à la photothèque Apple Photos." : {
+
+    },
+    "Version 3.2 — Configurez les accès nécessaires pour gérer, trier et nettoyer votre photothèque Apple Photos." : {
+
+    },
+    "Vider la liste" : {
+
+    },
+    "Voir le projet sur GitHub" : {
+
+    },
+    "Vous pourrez modifier ces accès plus tard dans Réglages Système." : {
+
+    }
+  },
+  "version" : "1.2"
+}

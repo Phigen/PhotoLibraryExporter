@@ -2,6 +2,8 @@ import SwiftUI
 import Photos
 import AppKit
 import CryptoKit
+import UniformTypeIdentifiers
+
 
 // MARK: - Modèles de Diagnostic
 enum DiagnosticCategory: String, CaseIterable, Identifiable {
@@ -175,6 +177,15 @@ struct DiagnosticContentView: View {
                     .controlSize(.large)
                     .disabled(isScanning)
                     
+                    Button {
+                        exportAuditReportCSV()
+                    } label: {
+                        Label("Exporter le rapport CSV", systemImage: "tablecells")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!hasScannedOnce || isScanning || (emptyAlbums.isEmpty && orphanAssets.isEmpty && duplicateAssets.isEmpty))
+                    
                     Divider()
                     
                     // 3 cartes de synthèse cliquables
@@ -277,7 +288,7 @@ struct DiagnosticContentView: View {
                             .progressViewStyle(.linear)
                             .frame(width: 240)
                         
-                        Text("\(Int(actionProgress * 100)) %")
+                        Text(actionProgress, format: .percent.precision(.fractionLength(0)))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .frame(width: 38, alignment: .trailing)
@@ -488,8 +499,8 @@ struct DiagnosticContentView: View {
             }
             
             Toggle("Renommer le titre", isOn: $renameOrphansOnAssign)
-                            .toggleStyle(.checkbox)
-                            .help("Applique le titre chronologique AAAA-MM-JJ_HHhMMmSS_01 dans Apple Photos")
+                .toggleStyle(.checkbox)
+                .help("Applique le titre chronologique AAAA-MM-JJ_HHhMMmSS_01 dans Apple Photos")
             
             Button {
                 assignOrphansToAlbum()
@@ -572,7 +583,7 @@ struct DiagnosticContentView: View {
                     }
                 }
             }
-
+            
             foundEmptyAlbums.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             allFoundAlbums.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             // 2. Analyse de tous les médias (orphelins + signatures pour doublons)
@@ -777,9 +788,9 @@ struct DiagnosticContentView: View {
                     let currentProcessed = processed
                     
                     await MainActor.run {
-                            self.actionProgress = (Double(currentProcessed) / Double(total)) * progressWeight
-                            self.statusText = "Classement : " + String(currentProcessed) + " / " + String(total) + " média(s)..."
-                        }
+                        self.actionProgress = (Double(currentProcessed) / Double(total)) * progressWeight
+                        self.statusText = "Classement : " + String(currentProcessed) + " / " + String(total) + " média(s)..."
+                    }
                     
                     try await PHPhotoLibrary.shared().performChanges {
                         let assetsFetch = PHAsset.fetchAssets(withLocalIdentifiers: batchIDs, options: nil)
@@ -923,7 +934,7 @@ struct DiagnosticContentView: View {
         }
         return nil
     }
-
+    
     
     private func deleteAssets(ids: Set<String>, isDuplicateAction: Bool) {
         let assetIDs = Array(ids)
@@ -941,55 +952,166 @@ struct DiagnosticContentView: View {
                 runAudit()
             } catch {
                 await MainActor.run {
-                    self.isError = true
-                    self.statusText = "Suppression annulée ou refusée : \(error.localizedDescription)"
+                    let nsError = error as NSError
+                    if nsError.domain == PHPhotosErrorDomain && nsError.code == PHPhotosError.userCancelled.rawValue {
+                        self.isError = false
+                        self.statusText = "Suppression annulée par l'utilisateur."
+                    } else {
+                        self.isError = true
+                        self.statusText = "Suppression refusée : \(error.localizedDescription)"
+                    }
                 }
             }
         }
     }
-}
-
-struct DiagnosticAssetRowView: View {
-    let item: DiagnosticAssetItem
-    @Binding var isSelected: Bool
-    let dateFormatter: DateFormatter
     
-    var body: some View {
-        HStack(spacing: 12) {
-            Toggle("", isOn: $isSelected)
-                .labelsHidden()
-                .toggleStyle(.checkbox)
-            
-            AssetThumbnailView(asset: item.asset)
-            
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.filename)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                
-                HStack(spacing: 8) {
-                    Text(dateFormatter.string(from: item.creationDate))
-                    Text("•")
-                    Text(item.dimensions)
-                    Text("•")
-                    Text(item.albumNames)
-                        .foregroundStyle(item.albumNames == "Hors album" ? Color.secondary : Color.blue)
-                    if !item.duplicateGroupHint.isEmpty {
-                        Text("• \(item.duplicateGroupHint)")
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-            
-            Spacer()
-            
-            Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+    
+    // MARK: - Export Rapport CSV
+    
+    private func exportAuditReportCSV() {
+        var lines: [String] = []
+        
+        let headers = [
+            "Catégorie",
+            "Statut / Recommandation",
+            "Nom du fichier ou de l'album",
+            "Date de création",
+            "Dimensions",
+            "Taille fichier",
+            "Albums associés",
+            "Protégé (Favori/Retouché)",
+            "Identifiant Apple Photos"
+        ]
+        lines.append(headers.map(escapeCSV).joined(separator: ";"))
+        
+        let sizeFormatter = ByteCountFormatter()
+        sizeFormatter.countStyle = .file
+        
+        for album in emptyAlbums {
+            let fields = [
+                "Album vide",
+                "À supprimer",
+                album.title,
+                "-",
+                "-",
+                "0 Ko",
+                "-",
+                "Non",
+                album.id
+            ]
+            lines.append(fields.map(escapeCSV).joined(separator: ";"))
         }
-        .padding(.vertical, 3)
+        
+        for item in orphanAssets {
+            let dateStr = item.creationDate == Date.distantPast ? "Sans date" : dateFormatter.string(from: item.creationDate)
+            let sizeStr = sizeFormatter.string(fromByteCount: item.fileSize)
+            let fields = [
+                "Photo hors album",
+                "À classer",
+                item.filename,
+                dateStr,
+                item.dimensions,
+                sizeStr,
+                item.albumNames,
+                item.isProtected ? "Oui" : "Non",
+                item.id
+            ]
+            lines.append(fields.map(escapeCSV).joined(separator: ";"))
+        }
+        
+        for item in duplicateAssets {
+            let dateStr = item.creationDate == Date.distantPast ? "Sans date" : dateFormatter.string(from: item.creationDate)
+            let sizeStr = sizeFormatter.string(fromByteCount: item.fileSize)
+            let fields = [
+                "Doublon potentiel",
+                item.duplicateGroupHint.isEmpty ? "Doublon" : item.duplicateGroupHint,
+                item.filename,
+                dateStr,
+                item.dimensions,
+                sizeStr,
+                item.albumNames,
+                item.isProtected ? "Oui" : "Non",
+                item.id
+            ]
+            lines.append(fields.map(escapeCSV).joined(separator: ";"))
+        }
+        
+        let csvContent = "\u{FEFF}" + lines.joined(separator: "\r\n")
+        
+        let panel = NSSavePanel()
+        panel.title = "Exporter le rapport d'audit PhotoSuite"
+        panel.message = "Enregistrer la liste des anomalies et doublons au format CSV."
+        
+        let fileDateFormatter = DateFormatter()
+        fileDateFormatter.dateFormat = "yyyy-MM-dd_HH'h'mm"
+        panel.nameFieldStringValue = "PhotoSuite_Audit_\(fileDateFormatter.string(from: Date())).csv"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.canCreateDirectories = true
+        
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try csvContent.write(to: url, atomically: true, encoding: .utf8)
+                self.isError = false
+                self.statusText = "✅ Rapport CSV exporté : \(url.lastPathComponent)"
+            } catch {
+                self.isError = true
+                self.statusText = "Erreur lors de l'export CSV : \(error.localizedDescription)"
+            }
+        }
+    }
+    
+    private func escapeCSV(_ value: String) -> String {
+        let needsQuotes = value.contains(";") || value.contains("\"") || value.contains("\n") || value.contains("\r")
+        if needsQuotes {
+            let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
+            return "\"\(escaped)\""
+        }
+        return value
+    }
+    
+    struct DiagnosticAssetRowView: View {
+        let item: DiagnosticAssetItem
+        @Binding var isSelected: Bool
+        let dateFormatter: DateFormatter
+        
+        var body: some View {
+            HStack(spacing: 12) {
+                Toggle("", isOn: $isSelected)
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                
+                AssetThumbnailView(asset: item.asset)
+                
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.filename)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    
+                    HStack(spacing: 8) {
+                        Text(dateFormatter.string(from: item.creationDate))
+                        Text("•")
+                        Text(item.dimensions)
+                        Text("•")
+                        Text(item.albumNames)
+                            .foregroundStyle(item.albumNames == "Hors album" ? Color.secondary : Color.blue)
+                        if !item.duplicateGroupHint.isEmpty {
+                            Text("• \(item.duplicateGroupHint)")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                
+                Spacer()
+                
+                Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 3)
+        }
     }
 }

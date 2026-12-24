@@ -10,6 +10,8 @@ Née de la fusion de **ChronoPhotos** et **PhotoLibraryExporter**, elle réunit 
 
 ## ✨ Fonctionnalités principales
 
+<img width="2168" height="1466" alt="Capture d’écran 2026-12-22 à 09 56 07" src="https://github.com/user-attachments/assets/785946e5-72ff-4550-a733-6d7dcb3f5ac5" />
+
 ### 1. Onglet « Importation »
 
 <img width="2220" height="1480" alt="Capture d’écran 2026-12-16 à 14 26 39" src="https://github.com/user-attachments/assets/a10db053-6f09-4bb6-a394-e5b003488188" />
